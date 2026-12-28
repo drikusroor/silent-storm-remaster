@@ -55,10 +55,14 @@ void CBuildInfoLoader::Recalc()
 	}
 	catch(...)
 	{
+		// Name the building and tell a missing resource from one that failed to read.
+		char message[128];
+		snprintf( message, sizeof( message ), "Exception: CBuildInfoLoader::Recalc() building=%d resource=%s\n",
+			GetKey(), NGScene::CResourceFileOpener::DoesExist( "Buildings", GetKey() ) ? "present" : "missing" );
 		#if defined(_WIN32)
-		OutputDebugString( "Exception: CBuildInfoLoader::Recalc()\n" );
+		OutputDebugString( message );
 		#else
-		std::fputs( "Exception: CBuildInfoLoader::Recalc()\n", stderr );
+		std::fputs( message, stderr );
 		#endif
 		return;
 	}
