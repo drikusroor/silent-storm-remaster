@@ -49,6 +49,8 @@
 #include "../Main/iMissionUI.h"
 #include "../Main/iMissionExec.h"
 #include "../Main/iMissionDlgUI.h" // [HARNESS] inspect logical dialogue progress
+#include "../Main/wUnitCommands.h" // [HARNESS] start combat and end turn like the unit panel
+#include "../Main/wInterface.h"
 #include "../Main/ChapterInfo.h"
 #include "../Main/iChapterMapUI.h"
 #include "../Main/RPGUnitMission.h"
@@ -1060,6 +1062,32 @@ static bool HarnessPoll()   // returns false to request main-loop exit
             (unsigned long long)f.last.draws,(unsigned long long)f.last.uniformBytes,(unsigned long long)f.last.uploadBytes,(unsigned long long)f.last.splits,
             (unsigned long long)f.peak.draws,(unsigned long long)f.peak.uniformBytes,(unsigned long long)f.peak.uploadBytes,(unsigned long long)f.peak.splits,
             (unsigned long long)f.frames,(unsigned long long)f.totalSplits,(unsigned long long)(f.avgFrameMs*1000),(unsigned long long)(f.maxFrameMs*1000));
+    }
+    else if(sCmd=="turnstatus") {
+        auto* mission=dynamic_cast<NGame::IMission*>(NMainLoop::GetCurrentInterfaceForHarness());
+        if(mission && mission->GetWorld())
+            SaveLoadDiag("[harness] turn realtime=%d player=%d sequence=%d ready=%d speed=%d\n",mission->IsRealTime()?1:0,
+                mission->IsPlayerTurn()?1:0,mission->IsSequence()?1:0,mission->IsReady()?1:0,NGlobal::GetVar("game_other_turn_speed",1).GetInt());
+        else SaveLoadDiag("[harness] turn rejected\n");
+    }
+    else if(sCmd.compare(0,10,"turnspeed ")==0) {
+        NGlobal::SetVar("game_other_turn_speed",atoi(sCmd.c_str()+10));
+        SaveLoadDiag("[harness] turnspeed speed=%d\n",NGlobal::GetVar("game_other_turn_speed",1).GetInt());
+    }
+    else if(sCmd=="startcombat" || sCmd=="endturn") {
+        // The same commands as the unit panel's start-combat and end-of-turn buttons.
+        auto* mission=dynamic_cast<NGame::IMission*>(NMainLoop::GetCurrentInterfaceForHarness());
+        vector<CPtr<NGame::IUnitTracker>> units;
+        if(mission && mission->GetWorld()) mission->GetUnits(&units);
+        bool done=false;
+        if(sCmd=="startcombat" && !units.empty() && mission->IsRealTime()) {
+            mission->Command(units.front()->GetUnit(),new NWorld::CCmdStartCombat);done=true;
+        }
+        else if(sCmd=="endturn" && mission && mission->GetWorld() && !mission->IsRealTime() &&
+            mission->CanDoCommand(new NWorld::CCmdEndOfTurn)) {
+            mission->Command(new NWorld::CCmdEndOfTurn);done=true;
+        }
+        SaveLoadDiag("[harness] %s %s\n",sCmd.c_str(),done?"queued":"rejected");
     }
     else if(sCmd=="perfworld 0" || sCmd=="perfworld 1") {
         auto* mission=dynamic_cast<NGame::IMission*>(NMainLoop::GetCurrentInterfaceForHarness());

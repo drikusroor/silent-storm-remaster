@@ -85,6 +85,8 @@ public:
 	// pUnitSounds). The advance flag freezes both clocks while paused. The caller
 	// supplies GetGameTime(), including intervals skipped by fast-forward.
 	virtual void UpdateSound( bool bAdvanceTime, CTransformStack *pTS, STime currentTime ) = 0;	// retail @0x2cb1c0: (bool,...)
+	// Accelerated other turns let one frame advance the world proportionally further.
+	virtual void SetWorldStepScale( int nScale ) {}
 };
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // retail CreateRenderGame @0x2d3aa0/ctor @0x2ceae0 takes the sound scene too: the render sounds are

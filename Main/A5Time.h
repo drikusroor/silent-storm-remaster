@@ -20,7 +20,8 @@ class CTimeCounter
 public:
 	CTimeCounter();
 	void ResetTiming();
-	void Advance( bool bAdvanceTime, STime currentTime );
+	// maxStep caps one frame's advance (retail 150 ms, "min 7 fps").
+	void Advance( bool bAdvanceTime, STime currentTime, STime maxStep = 150 );
 	void SetCurrent( STime currentTime );   // retail @0x30f560: stamp value (bumps CCTime counter), prevTime untouched
 	CCTime* GetTime() const { return pTime; }
 	STime GetPrevTime() const { return prevTime; }

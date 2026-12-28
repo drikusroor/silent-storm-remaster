@@ -26,14 +26,14 @@ void CTimeCounter::SetCurrent( STime currentTime )
 	pTime->Set( currentTime );
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-void CTimeCounter::Advance( bool bAdvanceTime, STime currentTime )
+void CTimeCounter::Advance( bool bAdvanceTime, STime currentTime, STime maxStep )
 {
 	if ( bAdvanceTime )
 	{
 		if ( prevTime == 0 )
 			prevTime = currentTime;
 		STime deltaT = currentTime - prevTime;
-		deltaT = Min( (STime)150, deltaT ); // min 7 fps
+		deltaT = Min( maxStep, deltaT ); // min 7 fps
 		pTime->Set( pTime->GetValue() + deltaT );
 	}
 	prevTime = currentTime;

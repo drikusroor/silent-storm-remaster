@@ -1316,6 +1316,7 @@ class CRenderGame: public IRenderGame, public SVisibleHolder
 	CPtr<NWorld::IWorld> pWorld;
 	CPtr<NGScene::IGameView> pScene;
 	CTimeCounter timer;
+	int worldStepScale = 1;	// runtime only: the other-turn speed of the current frame
 	CSetRender r, rUnits;
 	bool bPrevShowUnits;
 	CPtr<NWorld::IPlayer> pPrevViewFrom;
@@ -1361,6 +1362,7 @@ public:
 	void FastUpdate( STime currentTime );
 	void ResetTiming();
 	void UpdateSound( bool bAdvanceTime, CTransformStack *pTS, STime currentTime );
+	void SetWorldStepScale( int nScale ) override { worldStepScale = Max( 1, nScale ); }
 };
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 CRenderGame::CRenderGame( NWorld::IWorld *_pWorld, NGScene::IGameView *_pScene, NSound::ISoundScene *_pSoundScene )
@@ -1667,7 +1669,7 @@ void CRenderGame::UpdateViewWorld( bool bAdvanceTime, STime currentTime, NWorld:
 	S2Perf::Scope perf(S2Perf::World);
 	NWorld::CWorld* network = dynamic_cast<NWorld::CWorld*>(pWorld.GetPtr());
 	if (network && network->bNetworkArena) currentTime = network->GetAimTime()->GetValue();
-	timer.Advance( bAdvanceTime, currentTime );
+	timer.Advance( bAdvanceTime, currentTime, STime( 150 * worldStepScale ) );
 
 	pHeadsController->Advance( currentTime );
 

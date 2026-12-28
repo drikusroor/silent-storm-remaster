@@ -1320,6 +1320,7 @@ void CMission::Step()
 	if ( CanRender() )
 	{
 		bool bAdvance = !bPause;
+		pRender->SetWorldStepScale( speed );
 		do
 		{
 			// retail @0x5a3b50: cinematic slo-mo divider -- while the camera reports a ratio > 1 only
