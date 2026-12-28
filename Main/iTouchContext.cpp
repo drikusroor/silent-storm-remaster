@@ -12,12 +12,14 @@
 #include "DisplayLayout.h"
 #include "RPGGame.h"
 #include "../DBFormat/RemasterStrings.h"
+#include "iCommonUI.h"
+#include "UICommCtrls.h"
 
 namespace NGame
 {
 namespace
 {
-enum class TouchAction { BodyPart, Fire, Use, Open, Close, PickUp, Disarm, Cancel };
+enum class TouchAction { BodyPart, Fire, Use, Open, Close, Inspect, PickUp, Disarm, Cancel };
 using NUI::SPoint;
 using NUI::SRect;
 
@@ -26,6 +28,12 @@ bool HasKnownTrap(IMission& mission, CObjectBase* target)
 	list<CPtr<CObjectBase>> traps;
 	mission.GetActivePlayer()->GetPlayer()->GetTrappedObjectsList(&traps);
 	return find(traps.begin(), traps.end(), target) != traps.end();
+}
+
+NRPG::IInventoryItem* GroundItem(CObjectBase* object)
+{
+	CDynamicCast<NWorld::IItem> item(object);
+	return item && IsValid(item->GetInvItem()) ? item->GetInvItem() : nullptr;
 }
 
 bool IsFirearm(NWorld::CUnit& unit)
@@ -64,6 +72,8 @@ class CTouchContextPanel : public NUI::CWindow
 	NAI::EHitLocation location = NAI::HL_BODY;
 	vector<SButton> buttons;
 	CObj<NUI::CTextDraw> title, details;
+	CObj<NUI::CToolTip> itemDetails;
+	static constexpr int detailsTop = 76;
 
 	void Center() { SetPosition(SPoint((S2UI::Width() - GetSize().x) / 2, (S2UI::Height() - GetSize().y) / 2)); }
 
@@ -118,7 +128,8 @@ class CTouchContextPanel : public NUI::CWindow
 		for (SButton& button : buttons)
 		{
 			wstring caption = button.caption;
-			if (button.action != TouchAction::Cancel && button.action != TouchAction::BodyPart)
+			if (button.action != TouchAction::Cancel && button.action != TouchAction::BodyPart &&
+				button.action != TouchAction::Inspect)
 			{
 				SActionInfo info;
 				CObj<NWorld::CCmd> cmd = MakeCommand(mission, button.action);
@@ -188,6 +199,8 @@ public:
 				addAction(TouchAction::Disarm, NDb::RemasterString("touch.disarm_trap"));
 			CObj<NWorld::CCmd> pickup = CStatePickItem::MakeTargetCommand(&mission, target);
 			CObj<NWorld::CCmd> use = CStateUse::MakeTargetCommand(target);
+			if (GroundItem(target))
+				addAction(TouchAction::Inspect, NDb::RemasterString("touch.inspect"));
 			if (IsValid(pickup))
 				addAction(TouchAction::PickUp, NDb::RemasterString("touch.pick_up"));
 			if (IsValid(use))
@@ -211,6 +224,30 @@ public:
 
 	bool HasActions() const { return !buttons.empty(); }
 
+	// The item's tooltip, with weapon comparison, above the remaining actions.
+	void ShowItemDetails(IMission& mission)
+	{
+		NRPG::IInventoryItem* item = GroundItem(target);
+		if (!item)
+			return;
+		itemDetails = NUI::CreateItemDetails(this, shooter, item);
+		const SPoint size = itemDetails->GetSize();
+		const int width = Max(520, size.x + 32);
+		itemDetails->SetPosition(SPoint((width - size.x) / 2, detailsTop));
+		const bool canPickUp = IsValid(CObj<NWorld::CCmd>(CStatePickItem::MakeTargetCommand(&mission, target)));
+		buttons.clear();
+		// One row keeps a long weapon tooltip and its actions on a phone screen.
+		const int top = detailsTop + size.y + 12, middle = width / 2;
+		if (canPickUp)
+			AddButton(SRect(16, top, middle - 6, top + 64), TouchAction::PickUp, NDb::RemasterString("touch.pick_up"));
+		AddButton(SRect(canPickUp ? middle + 6 : 16, top, width - 16, top + 64), TouchAction::Cancel,
+			NDb::RemasterString("panels.close"));
+		SetCaption(title, NDb::RemasterString("touch.inspect"), L"white");
+		SetSize(SPoint(width, top + 72));
+		Center();
+		Refresh(mission);
+	}
+
 	bool Tap(IMission& mission, const SPoint& screenPoint)
 	{
 		Center();
@@ -222,6 +259,11 @@ public:
 				continue;
 			if (button.action == TouchAction::Cancel)
 				return true;
+			if (button.action == TouchAction::Inspect)
+			{
+				ShowItemDetails(mission);
+				return false;
+			}
 			if (button.action == TouchAction::BodyPart)
 			{
 				location = button.location;
@@ -291,7 +333,9 @@ public:
 				: fire ? NGfx::SPixel8888(141, 59, 41, 255) : NGfx::SPixel8888(84, 75, 59, 255));
 		}
 		view->CreateDynamicRects(static_cast<NDb::CTexture*>(nullptr), layout, pos, clip);
-		DrawCaption(title, aiming ? SRect(378, 22, 688, 85) : SRect(0, 8, 448, 70), time, view);
+		DrawCaption(title, aiming ? SRect(378, 22, 688, 85) : SRect(0, 8, GetSize().x, 70), time, view);
+		if (IsValid(itemDetails))
+			itemDetails->Draw(time, view);
 		if (aiming)
 			DrawCaption(details, SRect(378, 90, 688, 161), time, view);
 		for (const auto& button : buttons)
@@ -334,6 +378,8 @@ bool CMission::OpenTouchContext()
 	CObj<CTouchContextPanel> panel = new CTouchContextPanel(*this, unit, target, aim);
 	if (!panel->HasActions())
 		return false;
+	// Item details lay out their text through the interface's view.
+	panel->SetInterface(pInterface);
 	pInterface->SetTouchOverlay(panel);
 	return true;
 }

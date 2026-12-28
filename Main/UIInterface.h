@@ -113,6 +113,7 @@ public:
 #if defined(__ANDROID__)
 	void SetTouchOverlay(CWindow* window) { touchOverlay = window; }
 	CWindow* GetTouchOverlay() const { return touchOverlay; }
+	CWindow* GetToolTipOwner() const { return pToolTipOwner; }
 #endif
 	const SPoint& GetCursorPos() const;
 	STime GetLastTime() const { return sLastTime; }		// UI ms clock, read by NScript::luaGetUITime

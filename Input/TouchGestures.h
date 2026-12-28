@@ -33,6 +33,18 @@ public:
     return fingers.begin()->second;
   }
 
+  // A still press on the interface fires once; the caller consumes it when the press
+  // shows an item's details, so that its release does not pick the item up.
+  std::optional<Point> PollInterfaceHold(std::uint64_t milliseconds) {
+    if (fingers.size() != 1 || startedOnMap || skipTarget || moved || multiple || holdSent ||
+        interfaceHoldPolled || Elapsed(milliseconds) < contextHoldMilliseconds)
+      return {};
+    interfaceHoldPolled = true;
+    return fingers.begin()->second;
+  }
+
+  void ConsumeHold() { holdSent = true; }
+
   std::optional<SkipProgress> GetSkipProgress(std::uint64_t milliseconds, const void* target) const {
     if (!target || target != skipTarget || fingers.size() != 1 || moved || multiple || holdSent)
       return {};
@@ -63,7 +75,7 @@ public:
         pressedAt = milliseconds;
         skipTarget = target;
         startedOnMap = cameraAllowed && !skipTarget;
-        moved = multiple = holdSent = false;
+        moved = multiple = holdSent = interfaceHoldPolled = false;
       } else {
         multiple = true;
         startedOnMap = startedOnMap && cameraAllowed;
@@ -179,5 +191,6 @@ private:
   bool moved = false;
   bool multiple = false;
   bool holdSent = false;
+  bool interfaceHoldPolled = false;
 };
 }

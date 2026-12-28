@@ -516,6 +516,9 @@ public:
 	bool ProcessMessage( const SEvent &sEvent );
 	void Draw( const STime &sTime, NGScene::I2DGameView *pView );
 };
+// An item tooltip with full weapon comparison, for showing an item outside an inventory slot.
+class CToolTip;
+CToolTip* CreateItemDetails( CWindow *pParent, NWorld::CUnit *pUnit, NRPG::IInventoryItem *pItem );
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // CItemModel
 ////////////////////////////////////////////////////////////////////////////////////////////////////

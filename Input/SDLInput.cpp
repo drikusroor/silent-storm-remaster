@@ -23,6 +23,7 @@ float motionX = 0, motionY = 0, wheelRemainder = 0;
 TouchGestures touch;
 bool (*touchMapHitTest)(float, float) = nullptr;
 const void* (*getTouchSkipTarget)() = nullptr;
+bool (*touchItemHitTest)(float, float) = nullptr;
 #endif
 int KeyboardAction(int offset) { return (1 << 24) | offset; }
 
@@ -192,6 +193,7 @@ bool DoneInput()
 #if defined(__ANDROID__)
 void SetTouchMapHitTest(bool (*hitTest)(float x, float y)) { touchMapHitTest = hitTest; }
 void SetTouchSkipTarget(const void* (*getTarget)()) { getTouchSkipTarget = getTarget; }
+void SetTouchItemHitTest(bool (*hitTest)(float x, float y)) { touchItemHitTest = hitTest; }
 std::optional<TouchGestures::SkipProgress> GetTouchSkipProgress()
 {
   return touch.GetSkipProgress(SDL_GetTicks(), getTouchSkipTarget ? getTouchSkipTarget() : nullptr);
@@ -297,6 +299,10 @@ void PumpMessages(bool focus, bool force)
       pointer.pointerY = display.UIToPixel(point->y);
       Push(CT_TOUCH_CONTEXT, -1, 0, true, &pointer);
     }
+    // The pointer already rests on the item and shows its tooltip; only the click is withheld.
+    const auto held = touch.PollInterfaceHold(ticks);
+    if (held && touchItemHitTest && touchItemHitTest(held->x, held->y))
+      touch.ConsumeHold();
   }
 #endif
 }

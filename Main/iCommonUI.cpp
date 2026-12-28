@@ -938,40 +938,10 @@ static void MakeGrenadeToolTip( CToolTip *pToolTip, NDb::CRPGGrenade *pG )
 	}
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-void CShowItemModel::Set( NGScene::IGameView *pView, NWorld::CUnit *_pUnit, NRPG::IInventoryItem *_pItem, NDb::ECameraType eCameraType )
+// The static part of an item tooltip (retail CShowItemModel::Set @0x1c0f50).
+static void FillItemToolTip( CToolTip *pToolTip, NRPG::IInventoryItem *pItem )
 {
-	pItem = _pItem;
-	pUnit = _pUnit;
-
-	// retail @0x1c0f50 calls GetItemInfo unconditionally -- no null-item guard exists there.
 	CPtr<NDb::CRPGItem> pRPGItem( pItem->GetDBItem() );
-
-	SRand sRnd;
-	if ( pRPGItem->pModel )
-	{
-		const NDb::SCameraParams &sCamera = pRPGItem->sCameras[eCameraType];
-
-		CVec3 vForwardDir;
-		CQuat q = CQuat( sCamera.fYaw, V3_AXIS_Z ) * CQuat( sCamera.fPitch, V3_AXIS_X );
-		q.GetYAxis( &vForwardDir );
-
-		CVec3 vCP( sCamera.vAnchor - vForwardDir * sCamera.fDistance );
-		SHMatrix sCameraTransform;
-		MakeMatrix( &sCameraTransform, sCamera.fPitch, sCamera.fYaw, sCamera.fRoll, vCP );
-
-		SetScene( pView, true );
-		SetModel( pRPGItem->pModel->CreateModel( &sRnd ) );
-		SetCameraTransform( sCameraTransform );
-	}
-
-	pToolTip = new CToolTip( SWindowInfo( GetInterface(), SPoint( 0, 0 ), SPoint( 0, 0 ), "", STYLE_ENABLED ) );
-	SetToolTip( pToolTip );
-
-	// -------- the FULL STATIC tooltip build (retail CShowItemModel::Set @0x1c0f50) --------
-	comparisonText.clear();comparisonVisible=false;comparisonTime=0;
-	// The Jan03 build did this in Draw with a different key set; retail moved every fixed value here and
-	// left only the live ammo/quantity/familiarity numbers to Draw. Key strings + string-DB ids verified
-	// from the disasm; the game.db tooltip templates key on THESE names.
 	pToolTip->SetVal( L"name", GetDBString( pRPGItem->pName ) );
 
 	CDynamicCast<NRPG::IWeaponItemInfo> pWeapon( pItem );
@@ -990,7 +960,6 @@ void CShowItemModel::Set( NGScene::IGameView *pView, NWorld::CUnit *_pUnit, NRPG
 		NDb::CRPGWeapon *pW = pWeapon->GetDBWeapon();
 		NRPG::IClipItem *pInner = pWeapon->GetInnerClip();
 		pToolTip->SetText( GetDBString( 4468 ) + L"<value id=weaponcompare>" );
-		comparisonTemplateReady=true;
 		pToolTip->SetVal( L"typename", GetDBString( pW->pWeaponType->pName ) );
 
 		NRPG::SWeaponInfo sInfo;
@@ -1171,17 +1140,9 @@ void CShowItemModel::Set( NGScene::IGameView *pView, NWorld::CUnit *_pUnit, NRPG
 	}
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// retail CShowItemModel::Draw @0x1c07b0: per-FRAME refresh of only the LIVE numbers -- everything else
-// was written once by Set. weapon conv/range/damage + familiarity, melee familiarity, clip ammo,
-// first-aid quantity, tool/picklock engquantity.
-void CShowItemModel::Draw( const STime &sTime, NGScene::I2DGameView *pView )
+// The live numbers of an item tooltip (retail CShowItemModel::Draw @0x1c07b0).
+static void RefreshItemToolTip( CToolTip *pToolTip, NWorld::CUnit *pUnit, NRPG::IInventoryItem *pItem )
 {
-	if ( !IsValid( pItem ) )
-	{
-		SetStyle( STYLE_VISIBLE, false );
-		return;
-	}
-
 	CDynamicCast<NRPG::IWeaponItemInfo> pWeapon( pItem );
 	CDynamicCast<NRPG::IMeleeWeaponItem> pMelee( pItem );
 	CDynamicCast<NRPG::IClipItem> pClip( pItem );
@@ -1198,27 +1159,6 @@ void CShowItemModel::Draw( const STime &sTime, NGScene::I2DGameView *pView )
 		pToolTip->SetVal( L"maxrange", sInfo.nMaxRange );
 		pToolTip->SetVal( L"damagemin", sInfo.nDmgMin );
 		pToolTip->SetVal( L"damagemax", sInfo.nDmgMax );
-		const bool shown=pToolTip->GetStyle(STYLE_VISIBLE);
-		// Saved inventory controls can contain the original tooltip template.
-		// Refresh only its text; retain the saved item values and window state.
-		if(!comparisonTemplateReady) {
-			pToolTip->SetText(GetDBString(4468)+L"<value id=weaponcompare>");
-			comparisonTemplateReady=true;
-		}
-#if defined(__ANDROID__)
-		const bool details=true; // Touch users have no Shift key for this tooltip.
-#else
-		const bool details=(SDL_GetModState() & SDL_KMOD_SHIFT)!=0;
-#endif
-		const bool enabled=NGlobal::GetVar("ui_weapon_comparison",1).GetInt()!=0;
-		// Tooltip values can come from a saved UI while the runtime cache is new.
-		if(!enabled) {comparisonText.clear();pToolTip->SetVal(L"weaponcompare",comparisonText);}
-		else if(shown && (!comparisonVisible || details!=comparisonDetails || sTime-comparisonTime>=500)) {
-			comparisonTime=sTime;comparisonDetails=details;
-			const wstring text=WeaponComparisonText(pUnit,pWeapon,details);
-			if(text!=comparisonText) {comparisonText=text;pToolTip->SetVal(L"weaponcompare",text);}
-		}
-		comparisonVisible=shown && enabled;
 		pToolTip->SetVal( L"familiarity", IsValid( pUnit ) ? Float2Int( pUnit->GetRPG()->GetRPGUnit()->GetWeaponAdaptation( pItem ) ) : 0 );
 	}
 	else if ( pMelee )
@@ -1250,6 +1190,97 @@ void CShowItemModel::Draw( const STime &sTime, NGScene::I2DGameView *pView )
 	else if ( pPicklock )
 	{
 		pToolTip->SetVal( L"engquantity", pPicklock->GetIncQuantity() );   // IPicklockItem IS IItemContainerInfo
+	}
+}
+////////////////////////////////////////////////////////////////////////////////////////////////////
+CToolTip* CreateItemDetails( CWindow *pParent, NWorld::CUnit *pUnit, NRPG::IInventoryItem *pItem )
+{
+	CToolTip *pToolTip = new CToolTip( SWindowInfo( pParent, SPoint( 0, 0 ), SPoint( 0, 0 ), "", STYLE_ENABLED | STYLE_VISIBLE ) );
+	FillItemToolTip( pToolTip, pItem );
+	RefreshItemToolTip( pToolTip, pUnit, pItem );
+	CDynamicCast<NRPG::IWeaponItemInfo> pWeapon( pItem );
+	if ( pWeapon && IsValid( pWeapon->GetDBWeapon()->pWeaponType ) )
+		pToolTip->SetVal( L"weaponcompare", WeaponComparisonText( pUnit, pWeapon, true ) );
+	pToolTip->UpdateToolTip();
+	return pToolTip;
+}
+////////////////////////////////////////////////////////////////////////////////////////////////////
+void CShowItemModel::Set( NGScene::IGameView *pView, NWorld::CUnit *_pUnit, NRPG::IInventoryItem *_pItem, NDb::ECameraType eCameraType )
+{
+	pItem = _pItem;
+	pUnit = _pUnit;
+
+	// retail @0x1c0f50 calls GetItemInfo unconditionally -- no null-item guard exists there.
+	CPtr<NDb::CRPGItem> pRPGItem( pItem->GetDBItem() );
+
+	SRand sRnd;
+	if ( pRPGItem->pModel )
+	{
+		const NDb::SCameraParams &sCamera = pRPGItem->sCameras[eCameraType];
+
+		CVec3 vForwardDir;
+		CQuat q = CQuat( sCamera.fYaw, V3_AXIS_Z ) * CQuat( sCamera.fPitch, V3_AXIS_X );
+		q.GetYAxis( &vForwardDir );
+
+		CVec3 vCP( sCamera.vAnchor - vForwardDir * sCamera.fDistance );
+		SHMatrix sCameraTransform;
+		MakeMatrix( &sCameraTransform, sCamera.fPitch, sCamera.fYaw, sCamera.fRoll, vCP );
+
+		SetScene( pView, true );
+		SetModel( pRPGItem->pModel->CreateModel( &sRnd ) );
+		SetCameraTransform( sCameraTransform );
+	}
+
+	pToolTip = new CToolTip( SWindowInfo( GetInterface(), SPoint( 0, 0 ), SPoint( 0, 0 ), "", STYLE_ENABLED ) );
+	SetToolTip( pToolTip );
+
+	// -------- the FULL STATIC tooltip build (retail CShowItemModel::Set @0x1c0f50) --------
+	comparisonText.clear();comparisonVisible=false;comparisonTime=0;
+	// The Jan03 build did this in Draw with a different key set; retail moved every fixed value here and
+	// left only the live ammo/quantity/familiarity numbers to Draw. Key strings + string-DB ids verified
+	// from the disasm; the game.db tooltip templates key on THESE names.
+	FillItemToolTip( pToolTip, pItem );
+	CDynamicCast<NRPG::IWeaponItemInfo> pWeapon( pItem );
+	if ( pWeapon && IsValid( pWeapon->GetDBWeapon()->pWeaponType ) )
+		comparisonTemplateReady=true;
+}
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// retail CShowItemModel::Draw @0x1c07b0: per-FRAME refresh of only the LIVE numbers -- everything else
+// was written once by Set. weapon conv/range/damage + familiarity, melee familiarity, clip ammo,
+// first-aid quantity, tool/picklock engquantity.
+void CShowItemModel::Draw( const STime &sTime, NGScene::I2DGameView *pView )
+{
+	if ( !IsValid( pItem ) )
+	{
+		SetStyle( STYLE_VISIBLE, false );
+		return;
+	}
+
+	RefreshItemToolTip( pToolTip, pUnit, pItem );
+	CDynamicCast<NRPG::IWeaponItemInfo> pWeapon( pItem );
+	if ( pWeapon && IsValid( pWeapon->GetDBWeapon()->pWeaponType ) )
+	{
+		const bool shown=pToolTip->GetStyle(STYLE_VISIBLE);
+		// Saved inventory controls can contain the original tooltip template.
+		// Refresh only its text; retain the saved item values and window state.
+		if(!comparisonTemplateReady) {
+			pToolTip->SetText(GetDBString(4468)+L"<value id=weaponcompare>");
+			comparisonTemplateReady=true;
+		}
+#if defined(__ANDROID__)
+		const bool details=true; // Touch users have no Shift key for this tooltip.
+#else
+		const bool details=(SDL_GetModState() & SDL_KMOD_SHIFT)!=0;
+#endif
+		const bool enabled=NGlobal::GetVar("ui_weapon_comparison",1).GetInt()!=0;
+		// Tooltip values can come from a saved UI while the runtime cache is new.
+		if(!enabled) {comparisonText.clear();pToolTip->SetVal(L"weaponcompare",comparisonText);}
+		else if(shown && (!comparisonVisible || details!=comparisonDetails || sTime-comparisonTime>=500)) {
+			comparisonTime=sTime;comparisonDetails=details;
+			const wstring text=WeaponComparisonText(pUnit,pWeapon,details);
+			if(text!=comparisonText) {comparisonText=text;pToolTip->SetVal(L"weaponcompare",text);}
+		}
+		comparisonVisible=shown && enabled;
 	}
 
 	CModel::Draw( sTime, pView );

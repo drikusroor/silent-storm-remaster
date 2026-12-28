@@ -60,6 +60,8 @@ typedef std::uint32_t STime;
 #if defined(__ANDROID__)
 	void SetTouchMapHitTest(bool (*hitTest)(float x, float y));
 	void SetTouchSkipTarget(const void* (*getTarget)());
+	// Reports whether a still press rests on an inventory item with a tooltip.
+	void SetTouchItemHitTest(bool (*hitTest)(float x, float y));
 	std::optional<TouchGestures::SkipProgress> GetTouchSkipProgress();
 #endif
 

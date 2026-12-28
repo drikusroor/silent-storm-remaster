@@ -39,6 +39,19 @@ int main() {
   Check(!touch.PollHold(1660) && touch.Update(Phase::Up, 1, {10, 21}, 1700, true).action == Action::Tap,
         "Holding an interface control should issue a primary click.");
 
+  touch.Update(Phase::Down, 1, {10, 20}, 1210, false);
+  Check(!touch.PollInterfaceHold(1659), "An interface hold should wait for the threshold.");
+  const auto inspect = touch.PollInterfaceHold(1660);
+  Check(inspect && inspect->x == 10 && !touch.PollInterfaceHold(1700),
+        "An interface hold should be reported once at the finger.");
+  touch.ConsumeHold();
+  Check(touch.Update(Phase::Up, 1, {10, 20}, 1800, false).action == Action::None,
+        "Releasing a consumed interface hold should not click the item.");
+
+  touch.Update(Phase::Down, 1, {10, 20}, 1300, true);
+  Check(!touch.PollInterfaceHold(1800), "A map hold belongs to the context menu.");
+  touch.Reset();
+
   touch.Update(Phase::Down, 1, {10, 20}, 1500, true);
   const auto pan = touch.Update(Phase::Move, 1, {40, 20}, 1510, true);
   Check(pan.action == Action::Camera && pan.pan.x == 30,

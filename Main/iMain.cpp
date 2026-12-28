@@ -41,6 +41,7 @@
 #include "iDesktopWindow.h"
 #include "GfxUtils.h"
 #include "../DBFormat/RemasterStrings.h"
+#include "iCommonUI.h"
 #endif
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 void DumpMemoryStats() {}
@@ -780,6 +781,16 @@ static bool TouchHitsMap(float x, float y)
 			return false;
 	return true;
 }
+
+// A still press on an inventory, store or ground slot shows the item's tooltip instead of taking it.
+static bool TouchHoldsItem(float x, float y)
+{
+	auto *mission = interfaces.empty() ? nullptr : dynamic_cast<NGame::IMission*>(interfaces.back().GetPtr());
+	if (!mission || !mission->GetInterface())
+		return false;
+	auto *model = dynamic_cast<NUI::CShowItemModel*>(mission->GetInterface()->GetToolTipOwner());
+	return model && IsValid(model->Get()) && model->HitTest(static_cast<int>(x), static_cast<int>(y));
+}
 #endif
 void ConfigureMouse()
 {
@@ -789,6 +800,7 @@ void ConfigureMouse()
 #if defined(__ANDROID__)
 	NInput::SetTouchMapHitTest(TouchHitsMap);
 	NInput::SetTouchSkipTarget(GetTouchSkipTarget);
+	NInput::SetTouchItemHitTest(TouchHoldsItem);
 #endif
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
