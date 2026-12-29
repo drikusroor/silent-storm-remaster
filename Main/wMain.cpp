@@ -136,6 +136,11 @@ CPlayer::CPlayer( const wstring &_wsName, NRPG::CGlobalGame *_pGlobalGame, NRPG:
 {
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+void CPlayer::SetGlobalGame( NRPG::CGlobalGame *pGame )
+{
+	pGlobalGame = pGame;
+}
+////////////////////////////////////////////////////////////////////////////////////////////////////
 void CPlayer::SetCheat( int nCheat, bool bOn )
 {
 	vector< CPtr<CUnit> > units;
@@ -2059,6 +2064,28 @@ int CWorld::RepairInactiveSequenceFlags()
 	if (repaired) SaveLoadDiag("[sequence-repair] inactive=1 units=%d\n",repaired);
 	return repaired;
 }
+// The saver also follows weak references. One player or unit left on the campaign of a
+// previous visit would write its entire roster into the next zone save.
+void CWorld::ReconnectCampaign( const vector< CPtr<CPlayer> > &playersList )
+{
+	if ( !IsValid( pGlobalGame ) )
+		return;
+	for ( const auto &pPlayer : playersList )
+		if ( IsValid( pPlayer ) )
+			pPlayer->SetGlobalGame( pGlobalGame );
+	// This player is not part of the turn order.
+	if ( IsValid( pDeployedDeadUnitsPlayer ) )
+		pDeployedDeadUnitsPlayer->SetGlobalGame( pGlobalGame );
+	for ( const auto &pUnit : units )
+	{
+		if ( !IsValid( pUnit ) )
+			continue;
+		NRPG::IUnitMission *pMission = pUnit->GetUnitRPG();
+		if ( IsValid( pMission ) && pMission->GetGlobalGame() != pGlobalGame.GetPtr() )
+			pMission->SetGlobalGame( pGlobalGame );
+	}
+}
+////////////////////////////////////////////////////////////////////////////////////////////////////
 void CWorld::RestoreRuntimeCaches( NRPG::CGlobalGame *_pGlobalGame, bool bZoneReentry )
 {
 	RepairInactiveSequenceFlags();
@@ -2084,6 +2111,7 @@ void CWorld::RestoreRuntimeCaches( NRPG::CGlobalGame *_pGlobalGame, bool bZoneRe
 	{
 		vector< CPtr<CPlayer> > playersList;
 		GetPlayersList( &playersList );
+		ReconnectCampaign( playersList );
 		for ( int k = 0; k < playersList.size(); ++k )
 		{
 			CDynamicCast<NAI::CAICommander> pAICmd( IsValid( playersList[k] ) ? playersList[k]->GetCommander() : 0 );

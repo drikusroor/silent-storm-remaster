@@ -316,4 +316,5 @@ using UpstreamTests::Require;
 #include "legacy/InjuriesAndSkillModifiers.inl"
 #include "legacy/CombatPerksAndObjectAudio.inl"
 #include "legacy/RenderingAndSavedWorlds.inl"
+#include "legacy/ZonesAndBlockedRoutes.inl"
 #include "legacy/Cases.inl"

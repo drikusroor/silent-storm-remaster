@@ -211,7 +211,7 @@ public:
 	virtual void SetGlobalGame( CGlobalGame *p )
 	{
 		pGlobalGame = p;
-		// Bind fresh server context; the medal session remains transient on load.
+		// The medal context is not saved; it follows the live campaign, also after a load.
 		CUnitMissionForMedals::pGame = p;
 		pMedalsGainer = pRPGUnit;
 	}
