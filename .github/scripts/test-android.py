@@ -55,9 +55,17 @@ def main():
     run('install', '-r', args.apk)
     original_pid = None
     try:
-        run('shell', 'am', 'start', '-W', '-n', activity)
-        original_pid = until('probe process', pid)
-        until('native Vulkan startup', lambda: count('bgfx renderer=Vulkan'))
+        for attempt in range(2):
+            run('shell', 'am', 'start', '-W', '-n', activity)
+            original_pid = until('probe process', pid)
+            started = until('native Vulkan startup', lambda: 'yes' if count('bgfx renderer=Vulkan')
+                            else 'recreated' if count('Android activity has been destroyed') else None)
+            if started == 'yes':
+                break
+            # A freshly booted system applies its theme overlays and recreates the activity.
+            if attempt:
+                raise RuntimeError('Android destroyed the starting activity twice')
+            until('interrupted probe exit', lambda: pid() != original_pid)
         x, y = until('the first rendered Vulkan frame', presented)
         run('shell', 'input', 'tap', str(x), str(y))
         until('tap in SDL', lambda: count('Android probe tap') == 1)
