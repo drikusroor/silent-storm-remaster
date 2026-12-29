@@ -27461,6 +27461,14 @@ unchanged. A real blocked replacement route or a user save is still needed
 before importing this commit. The ledger retains 298 classified sources and
 adds one deferred, unreproduced candidate.
 
+**Update, 2026-12-29: reproduced and imported.** A prone body also reserves the
+tiles before and behind it. Two soldiers ordered to walk to adjacent tiles and lie
+down reach them, and each then blocks the other's last pose change; the same-tile
+route finder ignores occupants and returns the blocked step on every reroute. The
+fix runs in-place pose changes after a reroute, waits for other blocked steps and
+gives the order up after a bounded number of attempts. Regression:
+`UpstreamProneOnAdjacentTiles`.
+
 ## 2026-11-07 — selected Silent-Storm-Mac adaptations
 
 Source: [Gunnarguy/Silent-Storm-Mac, 2e9abd05](https://github.com/Gunnarguy/Silent-Storm-Mac/commit/2e9abd05adc5937605aba4034cb2a44d8deb5e62). This records only the user-selected slice, not an import of the complete Mac-port commit.

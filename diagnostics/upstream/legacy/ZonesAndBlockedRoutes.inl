@@ -139,3 +139,94 @@ S2_TEST(NativeNextEnemyRetailCommand, Game().InGameDirectory().UserProfile().Lab
 {
     NextEnemyShippedBinding(t.Database(), t.Resources(), "next_enemy");
 }
+
+// A prone body also reserves the tiles before and behind it. Route finding ignores moving
+// squadmates, so two soldiers may be sent to lie down on adjacent tiles. On arrival each
+// blocks the other's last pose change, and the same-tile route finder returns that blocked
+// step again. The orders must end instead of rerouting forever.
+static void ProneOnAdjacentTiles(const char* databasePath, const char* resourcePath)
+{
+    CObj<NRPG::CGlobalGame> game;
+    auto world = FixtureWorld(databasePath, resourcePath, true, &game);
+    auto* source = UpstreamTests::MovementPolicyActor(world);
+    auto* network = world->GetPathNetwork();
+    auto* owner = dynamic_cast<NWorld::CPlayer*>(source->GetPlayer());
+    world->GivePlayerTurn(owner);
+    vector<NAI::SPathPlace> places, targets, starts;
+    network->GetNearPlaces(SSphere(source->GetPosition().GetCP(), 12.f), &places);
+    auto standing = [&](NAI::SPathPlace place) {
+        place.SetPose(NAI::CM_STAND);
+        return network->GetPassability(place) == NAI::AIP_YES && !network->IsLocked(place, true);
+    };
+    auto reachable = [&](const NAI::SPathPlace& place) {
+        CObj<NAI::CPath> path = NWorld::FindPath(network, source, source->GetPosition().pos.p,
+            vector<NAI::SPathPlace>{place}, nullptr, true, NAI::PF_USE_POSEDIR);
+        return IsValid(path) && path->points.size() > 1;
+    };
+    auto shifted = [](NAI::SPathPlace place, int x, int y) {
+        place.SetXY(place.GetX() + x, place.GetY() + y);
+        return place;
+    };
+    // The far soldier walks up to its tile while the near one steps next to that tile.
+    for (auto place : places) {
+        if (!place.IsIntegral() || place.IsFinal() || place.GetX() < 5 || place.GetY() < 5) continue;
+        place.SetMoving(0);
+        for (int direction = 0; direction < 8; direction += 2) {
+            const int dx = NAI::nMoveShift[direction][0], dy = NAI::nMoveShift[direction][1];
+            place.SetDirection(direction);
+            targets = {place, shifted(place, dx, dy)};
+            starts = {shifted(place, -4 * dx, -4 * dy), shifted(place, 2 * dx, 2 * dy)};
+            auto lying = place;
+            lying.SetPose(NAI::CM_LAY);
+            bool free = network->GetPassability(lying) == NAI::AIP_YES && NAI::IsBigLockerPassable(network, lying) && reachable(lying);
+            for (int step = -4; step <= 2; ++step)
+                free = free && standing(shifted(place, step * dx, step * dy));
+            if (free) break;
+            targets.clear();
+        }
+        if (!targets.empty()) break;
+    }
+    Require(targets.size() == 2, "prone fixture lacks a free straight line of tiles");
+    for (auto& start : starts) start.SetPose(NAI::CM_STAND);
+    for (auto& target : targets) target.SetPose(NAI::CM_LAY);
+    vector<CObj<NWorld::CUnitServer>> pair;
+    for (const auto& start : starts) {
+        auto position = source->GetPosition();
+        position.pos.p = start;
+        CObj<NRPG::IUnitMission> rpg = NRPG::CreateUnit(source->GetUnitRPG()->GetRPGUnit()->GetPers());
+        CObj<NWorld::CUnitServer> unit = new NWorld::CUnitServer(world, rpg, rpg->GetModel(), owner, position);
+        world->AddUnit(unit);
+        unit->SetPosition(position);
+        rpg->StartNewTurn(position.GetCP());
+        pair.push_back(unit);
+    }
+    world->GetTime()->Set(1000);
+    for (int i = 0; i < 2; ++i) {
+        auto target = pair[i]->GetPosition().pos;
+        target.p = targets[i];
+        CObj<NWorld::CCmdPath> command = new NWorld::CCmdPath(target, NAI::PF_USE_POSEDIR);
+        Require(pair[i]->CanDo(command) == NWorld::UCR_OK, "prone destination was refused before the move");
+        pair[i]->Do(new NWorld::CCmdSetCommand(pair[i], command));
+        pair[i]->Do(new NWorld::CCmdSetCommand(pair[i], new NWorld::CCmdContinue));
+        Require(pair[i]->IsPerformingAction(), "prone fixture soldier did not start moving");
+    }
+    int ticks = 0;
+    for (; ticks < 1200 && world->IsAction(); ++ticks) {
+        world->GetTime()->Set(world->GetTime()->GetValue() + 50);
+        for (auto unit : pair) unit->Segment();
+    }
+    for (int i = 0; i < 2; ++i) {
+        const auto at = pair[i]->GetPosition().pos.p;
+        std::printf("prone on adjacent tiles: unit=%d ticks=%d busy=%d at=%u,%u target=%u,%u pose=%d/%d AP=%d\n", i, ticks,
+            int(pair[i]->IsPerformingAction()), at.GetX(), at.GetY(), targets[i].GetX(), targets[i].GetY(), int(at.GetPose()),
+            int(targets[i].GetPose()), pair[i]->GetAP());
+    }
+    std::fflush(stdout);
+    Require(ticks < 1200, "soldiers sent to lie down on adjacent tiles never finished their orders");
+    for (int i = 0; i < 2; ++i) {
+        const auto at = pair[i]->GetPosition().pos.p;
+        Require(at.GetX() == targets[i].GetX() && at.GetY() == targets[i].GetY(), "a soldier did not reach its tile");
+        Require(at.GetPose() == targets[i].GetPose(), "a soldier did not take the ordered pose on its own tile");
+    }
+}
+S2_TEST(UpstreamProneOnAdjacentTiles, Game().Timeout(60)) { ProneOnAdjacentTiles(t.Database(), t.Resources()); }

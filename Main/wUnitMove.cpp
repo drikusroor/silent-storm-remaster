@@ -253,6 +253,8 @@ private:
 
 	// Collision callbacks may replace or cancel the path being executed.
 	unsigned nPathRevision = 0;
+	// Not saved: reroutes in a row that still start with a blocked step.
+	int nBlockedReroutes = 0;
 
 	void DoGameMove( const NAI::SUnitPosition &dst );
 	void CheckDoors( const NAI::SUnitPosition &dst );
@@ -277,8 +279,22 @@ private:
 	{
 		const unsigned nRevision = nPathRevision;
 		bool bCanMove = CanDoMove( pCmd );
-		if ( !IsValid( this ) || nRevision != nPathRevision )
+		if ( !IsValid( this ) )
 			return false;
+		// The reroute replaced the queue: the old step must be neither executed nor requeued.
+		if ( nRevision != nPathRevision )
+		{
+			// A pose change or a turn on the unit's own tile is the exception. The original
+			// game still runs it after a reroute, and the route finder ignores occupants for
+			// it, so waiting for the tile to become free would never end.
+			if ( bCanMove && IsInPlace( pCmd ) && HaveEnoughAP( pCmd->pos ) )
+			{
+				nBlockedReroutes = 0;
+				return true;
+			}
+			ParkIfRerouteBlocked();
+			return false;
+		}
 		if ( bCanMove && !HaveEnoughAP( pCmd->pos ) )
 		{
 			StopAction();
@@ -286,7 +302,38 @@ private:
 		}
 		if ( !bCanMove )
 			commandsQueue.push_front( pCmd );
+		else
+			nBlockedReroutes = 0;
 		return bCanMove;
+	}
+
+	bool IsInPlace( const CCmdTravel *pCmd ) const
+	{
+		const NAI::SPathPlace &cur = pUS->GetPosition().pos.p, &dst = pCmd->pos.pos.p;
+		return cur.GetX() == dst.GetX() && cur.GetY() == dst.GetY() && cur.GetLayer() == dst.GetLayer();
+	}
+
+	// The new route can start with a blocked step too: route finding ignores moving units.
+	// Wait for that step instead of rerouting on every pass of CUnitServer::Segment, and
+	// give the order up when the tile stays blocked, as if there were no route.
+	void ParkIfRerouteBlocked()
+	{
+		if ( GetState() != RUNNING || commandsQueue.empty() )
+			return;
+		CDynamicCast<CCmdTravel> pNext( commandsQueue.front() );
+		if ( !pNext || pUS->CanDoGameMove( pNext->pos ) == CMR_YES )
+			return;
+		CDynamicCast<CUnitServer> pWho( pUS->GetWorld()->GetPathNetwork()->GetWhoLocksThisPlace( pNext->pos.pos.p ) );
+		const bool bLockerCanMove = IsValid( pWho ) && pWho.GetPtr() != pUS && pWho->GetPathConflictsRemover() != 0;
+		if ( ++nBlockedReroutes >= ( bLockerCanMove ? 10 : 3 ) )
+		{
+			FullCancel();
+			return;
+		}
+		bWaiting = true;
+		posToWait = pNext->pos;
+		if ( nTimeToWait <= 0 )
+			nTimeToWait = 10;
 	}
 
 	bool TestNextGameMove( CCmdTravel *pCmd, unsigned nRevision )
