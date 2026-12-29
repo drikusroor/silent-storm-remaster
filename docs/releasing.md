@@ -26,8 +26,9 @@ Set-Location ../hd-release-stage
 7z t silent-storm-hd-vNEXT.7z.001
 ```
 
-3. Создайте индекс `hd-vNEXT-index.json` по [примеру формата](../data/hd-runtime/hd-v0.1-index.json). Укажите тег, имена и размеры томов, SHA-256 томов, манифеста и файлов `res-hd`. Сверьте контрольные суммы с распакованным архивом и подготовьте `SHA256SUMS`.
+3. Создайте индекс `hd-vNEXT-index.json` по [примеру формата](../data/hd-runtime/hd-v0.2-index.json). Укажите тег, имена и размеры томов, SHA-256 томов, манифеста и файлов `res-hd`. Сверьте контрольные суммы с распакованным архивом и подготовьте `SHA256SUMS`.
 4. Создайте черновик с тегом `hd-vNEXT` в `mrartanis/silent-storm-remaster`. Загрузите все тома, индекс, лицензию и `SHA256SUMS`. Опубликуйте стабильный релиз с `--latest=false`, чтобы ссылка на последний релиз вела к движку.
+5. После публикации обновите индекс, `HD-LICENSE.md` и `SHA256SUMS` в `data/hd-runtime`, закрепите имя индекса в `packaging/prepare_hd.py` и `.github/workflows/hd-storage.yml`. Проверьте подготовку кеша из чистой копии. Тома храните только в GitHub Releases.
 
 ## Исходники HD
 

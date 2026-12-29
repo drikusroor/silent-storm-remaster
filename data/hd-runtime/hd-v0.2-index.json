@@ -1,35 +1,37 @@
 {
   "schema": 2,
-  "release": "hd-v0.1",
-  "engineRelease": "v0.1",
-  "sourceRevision": "4232974e9440e6ad352565d227cc0dfb8af5f77a",
-  "documentationRevision": "37aaf2026f8f5dab3a7455d605ffc748f56a4452",
-  "textureCount": 2837,
+  "release": "hd-v0.2",
+  "engineRelease": "v0.7",
+  "sourceRevision": "e71d7355fd3366f4e0b364123ad7e7cf3b247c1d",
+  "documentationRevision": "e71d7355fd3366f4e0b364123ad7e7cf3b247c1d",
+  "textureCount": 2880,
+  "colorTextureCount": 2837,
+  "normalMapCount": 43,
   "density": 4,
-  "nativeArchiveCount": 151,
-  "nativeBytes": 9186162162,
-  "manifestSha256": "68495426e2343c1ebd17b47dcb060b9f360c6aa4e6b13fce6446da385b5c0ff0",
+  "nativeArchiveCount": 152,
+  "nativeBytes": 9216223652,
+  "manifestSha256": "9eb9af59eca40eb3b745dadf5bfd7ee4c296e3f781e78222cd4e24044ae865d0",
   "networkCompatibility": "1",
   "gameData": false,
   "format": "7z split volumes",
   "extractFirstVolumeOnly": true,
   "compression": {
-    "program": "7-Zip 24.01 x64",
+    "program": "7-Zip 26.06 arm64",
     "options": [
-      "-m0=Delta:4",
-      "-m1=LZMA2:d=1024m:fb=273:mf=bt4:mc=1024",
       "-mx=9",
+      "-m0=Delta:4",
+      "-m1=LZMA2:d=128m:fb=128:mf=bt4:mc=128",
       "-ms=on",
-      "-mmt=2",
+      "-mmt=12",
       "-mtm=off",
       "-v1900m"
     ],
-    "seconds": 9607.78,
+    "seconds": 1309.04,
     "lossless": true
   },
   "allExtractedPayloadHashesAndArchiveCrcVerified": true,
   "payloadSha256": {
-    "res-hd/Textures.res": "a292e48c61373e136f2060c8dea7f17248d12c7cfb162e1753218ede851a1259",
+    "HD-LICENSE.md": "f3c8e8e4663e6f79b97b01dfcb884a0a0f9486357908085eaf7a05faffb2a55c",
     "res-hd/Textures-0001.res": "d1f049be5517ee5d28183c9b2dbf690d536c28e94dc05a92b7b96361b0d26564",
     "res-hd/Textures-0002.res": "747a906ea28283edfceee9a80596bed890eedc8f34740cbc532feed863377b64",
     "res-hd/Textures-0003.res": "843baaecdae7b418aff8b1f7fc339f501a5b5e8a940cd5747613a26d58f1bdfa",
@@ -180,113 +182,21 @@
     "res-hd/Textures-0148.res": "809f169ff436a5558b99a7578c3a6949d827d891964b768d4ec5a20f56314ac6",
     "res-hd/Textures-0149.res": "d1e57f3b11da7e04bd27ac3102d55f8ca7a36eb11b79999fc4ed13cbaaa6d85e",
     "res-hd/Textures-0150.res": "b76aa0aee2dc9e3502707cd4b7e3601883aa5cfcd1402dc9051b7ebc0be7223a",
-    "res-hd/manifest.json": "68495426e2343c1ebd17b47dcb060b9f360c6aa4e6b13fce6446da385b5c0ff0",
-    "INSTALLATION_RU.md": "83100dc8718560f4b4cf3d2a7f984022748818eafa57aa540da3f8c075f84599",
-    "HD-LICENSE.md": "70242cf577f265d27bd410ea18b869564529f998de2859d7f6035344aa3960db",
-    "HD-README.txt": "b855b830658219fdea4b5152ad1eef661c7ff4567cbfa39040c805a1d67c478c",
-    "HD-VALIDATION.json": "51251804d92b3d97637c4756ec596b8d61d17c0a506b48fa95672f6ea01f6866"
+    "res-hd/Textures-0151.res": "fb924e503c617388b4420866bfd3aba4c848d2c3ce1cbb3b46e5d6dbe323b0fd",
+    "res-hd/Textures.res": "a292e48c61373e136f2060c8dea7f17248d12c7cfb162e1753218ede851a1259",
+    "res-hd/manifest.json": "9eb9af59eca40eb3b745dadf5bfd7ee4c296e3f781e78222cd4e24044ae865d0"
   },
   "parts": [
     {
-      "file": "silent-storm-hd-v0.1.7z.001",
+      "file": "silent-storm-hd-v0.2.7z.001",
       "bytes": 1992294400,
-      "sha256": "64075c3e2afea8946a2ea385b192d0afc2115af5469bf0279ab584c995106e12"
+      "sha256": "b147458d6ce8971fe52f45e61a3f3180cce1f5cd98d1c3d62d458c55cac2d5ad"
     },
     {
-      "file": "silent-storm-hd-v0.1.7z.002",
-      "bytes": 263886252,
-      "sha256": "60c9242fd30fdb1bdd34e530eb7280cd2d38a132746cea02ea1f82d0efd98371"
+      "file": "silent-storm-hd-v0.2.7z.002",
+      "bytes": 314226842,
+      "sha256": "5955f589b2c4243c2bab52e29f20db9a46fea6e039cbcec9102f37b926b0408f"
     }
   ],
-  "compressionTuning": {
-    "sampleResults": [
-      {
-        "name": "delta4-128",
-        "options": [
-          "-m0=Delta:4",
-          "-m1=LZMA2:d=128m:fb=273:mf=bt4:mc=1024"
-        ],
-        "bytes": 58864122,
-        "seconds": 213.36,
-        "inputBytes": 220204118,
-        "files": [
-          "Textures.res",
-          "Textures-0050.res",
-          "Textures-0090.res",
-          "Textures-0145.res"
-        ]
-      },
-      {
-        "name": "delta4-bgra128",
-        "options": [
-          "-m0=Delta:4",
-          "-m1=LZMA2:d=128m:fb=273:mf=bt4:mc=1024:lc=0:lp=2"
-        ],
-        "bytes": 59149869,
-        "seconds": 213.04,
-        "inputBytes": 220204118,
-        "files": [
-          "Textures.res",
-          "Textures-0050.res",
-          "Textures-0090.res",
-          "Textures-0145.res"
-        ]
-      },
-      {
-        "name": "extreme128",
-        "options": [
-          "-m0=LZMA2:d=128m:fb=273:mf=bt4:mc=1024"
-        ],
-        "bytes": 63388190,
-        "seconds": 130.6,
-        "inputBytes": 220204118,
-        "files": [
-          "Textures.res",
-          "Textures-0050.res",
-          "Textures-0090.res",
-          "Textures-0145.res"
-        ]
-      },
-      {
-        "name": "ultra128",
-        "options": [
-          "-m0=LZMA2:d=128m:fb=64:mf=bt4"
-        ],
-        "bytes": 63574119,
-        "seconds": 124.22,
-        "inputBytes": 220204118,
-        "files": [
-          "Textures.res",
-          "Textures-0050.res",
-          "Textures-0090.res",
-          "Textures-0145.res"
-        ]
-      },
-      {
-        "name": "bgra128",
-        "options": [
-          "-m0=LZMA2:d=128m:fb=273:mf=bt4:mc=1024:lc=0:lp=2"
-        ],
-        "bytes": 63799368,
-        "seconds": 131.41,
-        "inputBytes": 220204118,
-        "files": [
-          "Textures.res",
-          "Textures-0050.res",
-          "Textures-0090.res",
-          "Textures-0145.res"
-        ]
-      }
-    ],
-    "zipSampleBytes": 90874926,
-    "zipFullBytes": 3754544796,
-    "hardware": {
-      "cpu": "Intel Core i5-14600K",
-      "logicalProcessors": 20,
-      "physicalRamBytes": 34114654208,
-      "compressionAffinity": "Windows logical CPUs 0-11 (performance cores)"
-    }
-  },
-  "compressedBytes": 2256180652,
-  "percentSmallerThanZip": 39.908
+  "compressedBytes": 2306521242
 }

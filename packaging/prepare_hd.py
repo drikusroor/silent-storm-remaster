@@ -107,7 +107,7 @@ def install_files(source, destination, expected, signature):
                {'index_sha256': signature, 'files': file_states(destination, expected)})
 
 
-def prepare(index_path, cache, output=None, extractor=None):
+def prepare(index_path, cache, output=None, extractor=None, *, download_missing=False):
     index = json.loads(index_path.read_text(encoding='utf-8'))
     expected = payloads(index)
     signature = digest(index_path)
@@ -116,14 +116,26 @@ def prepare(index_path, cache, output=None, extractor=None):
         executable = seven_zip(extractor)
         for part in index['parts']:
             name = part['file']
-            if Path(name).name != name:
+            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*\.7z(?:\.\d+)?', name):
                 raise ValueError(f'Invalid archive name: {name}')
             path = index_path.parent / name
-            if not path.is_file() or path.stat().st_size != part['bytes']:
-                raise RuntimeError('HD archive is missing or is an LFS pointer. Run: '
-                                   'git lfs pull --include="data/hd-runtime/*" --exclude=""')
-            if digest(path) != part['sha256']:
+            pointer = (path.is_file() and path.stat().st_size < 1024 and
+                       path.read_bytes().startswith(b'version https://git-lfs.github.com/spec/v1\n'))
+            if not path.exists() or pointer:
+                if not download_missing:
+                    raise RuntimeError(f'Missing HD volume {name}. Run python packaging/prepare_hd.py '
+                                       '--download or place the release volumes next to the index.')
+                # The standalone game installer supplies its own volumes and ships without this module.
+                from verified_download import download as fetch
+                tag = index['release']
+                if not re.fullmatch(r'hd-[A-Za-z0-9][A-Za-z0-9._-]*', tag):
+                    raise ValueError(f'Invalid HD release tag: {tag}')
+                fetch(f'https://github.com/mrartanis/silent-storm-remaster/releases/download/{tag}/{name}',
+                      path, part['sha256'])
+            elif digest(path) != part['sha256']:
                 raise RuntimeError(f'HD archive checksum mismatch: {path}')
+            if path.stat().st_size != part['bytes']:
+                raise RuntimeError(f'HD archive size mismatch: {path}')
         cache.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='hd-unpack-', dir=cache.parent) as temporary:
             subprocess.run([executable, 'x', '-y', '-bd', '-bso0',
@@ -242,15 +254,17 @@ def install_latest(game_dir, extractor=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--game-dir', type=Path, help='download and install the latest HD release here')
-    parser.add_argument('--index', type=Path, default=ROOT / 'data/hd-runtime/hd-v0.1-index.json')
+    parser.add_argument('--index', type=Path, default=ROOT / 'data/hd-runtime/hd-v0.2-index.json')
     parser.add_argument('--cache', type=Path, default=ROOT / 'data/res-hd')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--sevenzip')
+    parser.add_argument('--download', action='store_true',
+                        help='download missing build-cache volumes from the release pinned by --index')
     args = parser.parse_args()
     try:
         if args.game_dir is not None:
             install_latest(args.game_dir, args.sevenzip)
         else:
-            prepare(args.index, args.cache, args.output, args.sevenzip)
+            prepare(args.index, args.cache, args.output, args.sevenzip, download_missing=args.download)
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'HD preparation failed: {error}\n')

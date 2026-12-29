@@ -393,6 +393,7 @@ assets/terrain-hd/archives/*.zip
 res-hd/
 /data/res-hd/
 /data/hd-unpack-*/
+/data/hd-runtime/*.7z.*
 /data/hd-sources/*.zip
 /data/hd-sources/*.part
 /assets/terrain-hd/**/*.png

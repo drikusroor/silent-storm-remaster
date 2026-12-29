@@ -4,15 +4,15 @@
 
 ## Prepare the prebuilt pack for CMake
 
-Install Git LFS, Python 3.11+, and 7-Zip. Run these commands from the repository root.
+Install Python 3.11+ and 7-Zip. Run this command once from the repository root.
 
 ```sh
-git lfs install
-git lfs pull --include="data/hd-runtime/*" --exclude=""
-python packaging/prepare_hd.py
+python packaging/prepare_hd.py --download
 ```
 
-The script verifies the archives and extracts them to `data/res-hd`. With `S2_BUILD_HD_TEXTURES=ON`, CMake places the pack next to the engine and reuses the cache. On the same drive, the cache and build may use hard links to the same files. Edit the sources and rebuild the pack in a separate directory.
+The script downloads missing [HD v0.2](https://github.com/mrartanis/silent-storm-remaster/releases/tag/hd-v0.2) volumes to `data/hd-runtime`, checks their SHA-256 hashes against the pinned index and verifies the files extracted into `data/res-hd`. For offline setup, put both volumes next to the index and omit `--download`. Keep only the index, licence and checksums in Git.
+
+With `S2_BUILD_HD_TEXTURES=ON`, CMake places the pack next to the engine and reuses the cache. On the same drive, the cache and build may use hard links to the same files. Edit the sources and rebuild the pack in a separate directory.
 
 ## Restore the source textures for authoring
 

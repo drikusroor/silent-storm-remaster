@@ -66,7 +66,9 @@
 *.command text eol=lf
 network-version.txt text eol=lf
 /data/hd-sources/manifest.json text eol=lf
-/data/hd-runtime/*.7z.* filter=lfs diff=lfs merge=lfs -text
+/data/hd-runtime/*.json text eol=lf
+/data/hd-runtime/HD-LICENSE.md text eol=lf
+/data/hd-runtime/SHA256SUMS text eol=lf
 
 # Frozen packet48 evidence preserves exact hashed bytes. Historical text rules stay intact.
 assets/terrain-hd/expanded/accepted-git-stage-completeness-forty-eighth.json -text

@@ -26,8 +26,9 @@ Set-Location ../hd-release-stage
 7z t silent-storm-hd-vNEXT.7z.001
 ```
 
-3. Create `hd-vNEXT-index.json` using the [index format example](../data/hd-runtime/hd-v0.1-index.json). Record the tag, volume names and sizes, and SHA-256 hashes for the volumes, manifest, and `res-hd` payloads. Verify the hashes against the extracted archive and prepare `SHA256SUMS`.
+3. Create `hd-vNEXT-index.json` using the [index format example](../data/hd-runtime/hd-v0.2-index.json). Record the tag, volume names and sizes, and SHA-256 hashes for the volumes, manifest, and `res-hd` payloads. Verify the hashes against the extracted archive and prepare `SHA256SUMS`.
 4. Create a draft with the tag `hd-vNEXT` in `mrartanis/silent-storm-remaster`. Upload every volume, the index, the license, and `SHA256SUMS`. Publish it as a stable release with `--latest=false` so the latest release link continues to point to the engine.
+5. After publishing, update the index, `HD-LICENSE.md` and `SHA256SUMS` in `data/hd-runtime`. Pin the index name in `packaging/prepare_hd.py` and `.github/workflows/hd-storage.yml`. Verify cache preparation from a fresh checkout. Store the volumes only in GitHub Releases.
 
 ## HD sources
 

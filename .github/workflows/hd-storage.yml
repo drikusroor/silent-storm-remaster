@@ -12,16 +12,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          lfs: false
       - name: Ensure 7-Zip is available
         run: |
           if ! command -v 7zz && ! command -v 7z; then
             sudo apt-get update
             sudo apt-get install -y 7zip
           fi
-      - name: Fetch the default runtime-only LFS selection
-        run: git lfs pull
       - name: Check source archives are release-only and stay undownloaded
         run: |
           python3 - <<'PY'
@@ -39,7 +35,9 @@ jobs:
           PY
       - name: Verify extraction and unchanged-cache reuse
         run: |
-          python3 packaging/prepare_hd.py
+          test -z "$(git ls-files -- 'data/hd-runtime/*.7z.*')"
+          python3 packaging/prepare_hd.py --download
+          (cd data/hd-runtime && sha256sum -c SHA256SUMS)
           cp data/res-hd/.prepared-hd.json "$RUNNER_TEMP/prepared-hd-before.json"
           python3 packaging/prepare_hd.py
           cmp data/res-hd/.prepared-hd.json "$RUNNER_TEMP/prepared-hd-before.json"
@@ -65,7 +63,7 @@ jobs:
           python3 - <<'PY'
           import json, subprocess
           from pathlib import Path
-          index = json.loads(Path('data/hd-runtime/hd-v0.1-index.json').read_text())
+          index = json.loads(Path('data/hd-runtime/hd-v0.2-index.json').read_text())
           report = {'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD']).decode().strip(),
                     'release': index['release'], 'manifest_sha256': index['manifestSha256'],
                     'native_archives': index['nativeArchiveCount'], 'native_bytes': index['nativeBytes'],

@@ -63,13 +63,67 @@ class HDStorageTests(unittest.TestCase):
             hd.prepare(index, cache, output)
             self.assertEqual((output / 'Textures.res').read_bytes(), b'actual native fixture bytes')
 
-    def test_missing_lfs_archive_explains_fetch(self):
+    def test_build_cache_is_offline_by_default(self):
         with tempfile.TemporaryDirectory() as temp:
             index, cache, output = self.fixture(Path(temp))
-            (index.parent / 'fixture.7z').write_text('version https://git-lfs.github.com/spec/v1\n')
-            with self.assertRaisesRegex(RuntimeError, 'git lfs pull'):
-                hd.prepare(index, cache, output)
+            (index.parent / 'fixture.7z').unlink()
+            with patch('verified_download.download') as fetch:
+                with self.assertRaisesRegex(RuntimeError, '--download'):
+                    hd.prepare(index, cache, output)
+                fetch.assert_not_called()
             self.assertFalse(cache.exists())
+
+    def test_build_cache_uses_pinned_release_and_reuses_volumes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            index, cache, output = self.fixture(Path(temp))
+            part = index.parent / 'fixture.7z'
+            archive = part.read_bytes()
+            part.unlink()
+            index.write_text(json.dumps({**json.loads(index.read_text()), 'release': 'hd-v1.2'}))
+
+            def download(url, destination, digest):
+                self.assertEqual(url, 'https://github.com/mrartanis/silent-storm-remaster/'
+                                      'releases/download/hd-v1.2/fixture.7z')
+                self.assertEqual(digest, hashlib.sha256(archive).hexdigest())
+                destination.write_bytes(archive)
+
+            with patch('verified_download.download', side_effect=download) as fetch:
+                hd.prepare(index, cache, output, download_missing=True)
+                hd.prepare(index, cache, output, download_missing=True)
+                (cache / 'Textures.res').unlink()
+                hd.prepare(index, cache, output, download_missing=True)
+                fetch.assert_called_once()
+            self.assertEqual((cache / 'Textures.res').read_bytes(), b'actual native fixture bytes')
+
+    def test_legacy_volume_pointer_survives_bad_release_download(self):
+        with tempfile.TemporaryDirectory() as temp:
+            index, cache, output = self.fixture(Path(temp))
+            index.write_text(json.dumps({**json.loads(index.read_text()), 'release': 'hd-v1.2'}))
+            part = index.parent / 'fixture.7z'
+            pointer = b'version https://git-lfs.github.com/spec/v1\n'
+            part.write_bytes(pointer)
+            response = io.BytesIO(b'corrupt')
+            response.headers = {}
+            with patch('verified_download.urllib.request.urlopen', return_value=response):
+                with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                    hd.prepare(index, cache, output, download_missing=True)
+            self.assertEqual(part.read_bytes(), pointer)
+            self.assertFalse(cache.exists())
+
+    def test_build_cache_rejects_untrusted_tags_and_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            index, cache, output = self.fixture(Path(temp))
+            (index.parent / 'fixture.7z').unlink()
+            data = json.loads(index.read_text())
+            for tag, name in [('assets-hd-sources-v0.1', 'fixture.7z'), ('hd-../foo', 'fixture.7z'),
+                              ('hd-v1.2', '../fixture.7z'), ('hd-v1.2', r'..\fixture.7z')]:
+                with self.subTest(tag=tag, name=name), patch('verified_download.download') as fetch:
+                    data['release'] = tag
+                    data['parts'][0]['file'] = name
+                    index.write_text(json.dumps(data))
+                    with self.assertRaises(ValueError):
+                        hd.prepare(index, cache, output, download_missing=True)
+                    fetch.assert_not_called()
 
     def test_corrupt_download_is_rejected_before_extraction(self):
         with tempfile.TemporaryDirectory() as temp:
