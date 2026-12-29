@@ -97,7 +97,7 @@ private:
 	bool OpenTouchContext();
 	bool ProcessTouchContext(const NInput::SEvent& event);
 #endif
-	NInput::CBind bindStartOfTurn, bindEndOfTurn, bindNextEnemy;
+	NInput::CBind bindStartOfTurn, bindEndOfTurn, bindNextEnemy, bindNextEnemyShipped;
 	NInput::CBind bindSaveMenu, bindLoadMenu, bindQuickSave;
 	NInput::CBind bindFocusUnit, bindAddFloor, bindSubFloor;
 

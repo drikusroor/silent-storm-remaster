@@ -184,7 +184,8 @@ CMission::CMission():
 	bindNormalPose( "pose_normal" ), bindCrawlPose( "pose_crawl" ), bindCrouchPose( "pose_crouch" ), bindRunPose( "pose_run" ), bindStrafe( "pose_strafe" ), bindHide( "hide" ),
 	bindFocusUnit( "focus_unit" ), bindAddFloor("next_floor"), bindSubFloor("prev_floor"),
 	bindShadows("toggle_shadows"), bindFog("toggle_fog"), bindHSR("toggle_hsr"), 
-	bindNextEnemy( "next_enemy" ), bindCheatTeleport( "cheat_teleport" ),bindExplode( "explode" ), bindShowAI( "showai" ), bindRPGStats( "rpg_stats" ), bindShowSchema( "viewSchema" ), bindShowParticles("switch_particles"), bindCheckBuildings( "checkStability" ), 
+	// The original executable listens for next_enemy, but its input.cfg binds N to nextenemy.
+	bindNextEnemy( "next_enemy" ), bindNextEnemyShipped( "nextenemy" ), bindCheatTeleport( "cheat_teleport" ),bindExplode( "explode" ), bindShowAI( "showai" ), bindRPGStats( "rpg_stats" ), bindShowSchema( "viewSchema" ), bindShowParticles("switch_particles"), bindCheckBuildings( "checkStability" ),
 	bindShowVision( "rpg_vision" ), bindShowRAD( "showrad" ), bindShowVisibility("rpg_visibility"),
 	bindTestIsect("test_intersect"), bindClickOfDeath("click_of_death"), bindExplosion("explosion"), bindErasePart("erase_part"),
 	bindToggleTransp("toggle_transparent"), bindShowLightmap("toggle_lightmaps"),
@@ -2149,7 +2150,7 @@ bool CMission::ProcessEvent( const NInput::SEvent &sEvent )
 	else if ( bindCollectAllAP.ProcessEvent( sEvent ) )
 		UnitCollectAP( NWorld::CSAP_ALL );
 
-	if ( bindNextEnemy.ProcessEvent( sEvent ) )
+	if ( bindNextEnemy.ProcessEvent( sEvent ) || bindNextEnemyShipped.ProcessEvent( sEvent ) )
 	{
 		vector< CPtr<NGame::IUnitTracker> > unitsSet;
 		GetSelectedUnits( &unitsSet );
