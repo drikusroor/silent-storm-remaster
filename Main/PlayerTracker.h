@@ -77,6 +77,7 @@ public:
 	void Select( int nDir );
 	void SelectNext();
 	void SelectPrev();
+	void SelectAll();								// retail @0x2876a0
 
 	void Activate();
 	void Deactivate();

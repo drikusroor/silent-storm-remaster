@@ -206,6 +206,15 @@ void CPlayerTracker::SelectPrev()
 	Select( -1 );
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+void CPlayerTracker::SelectAll()
+{
+	for ( int nTemp = 0; nTemp < unitsSet.size(); ++nTemp )
+	{
+		if ( unitsSet[nTemp]->IsActive() )
+			unitsSet[nTemp]->SetSelected( true );
+	}
+}
+////////////////////////////////////////////////////////////////////////////////////////////////////
 void CPlayerTracker::Activate()
 {
 	Update( true );
