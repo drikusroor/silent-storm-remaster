@@ -2,7 +2,9 @@
 #define __INPUT_H__
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 #include <cstdint>
-#if defined(__ANDROID__)
+// Finger gestures drive the camera on Android touch screens and Mac trackpads.
+#if defined(__ANDROID__) || defined(__APPLE__)
+#define S2_CAMERA_GESTURES
 #include "TouchGestures.h"
 #endif
 class CDataStream;
@@ -31,8 +33,10 @@ typedef std::uint32_t STime;
 		CT_WIN_CHAR,
 		CT_WIN_KEY,
 		CT_POINTER, // absolute position, including sub-pixel motion without an axis delta
-#if defined(__ANDROID__)
+#if defined(S2_CAMERA_GESTURES)
 		CT_TOUCH_CAMERA,
+#endif
+#if defined(__ANDROID__)
 		CT_TOUCH_CONTEXT,
 		CT_TOUCH_SKIP,
 #endif
@@ -49,16 +53,20 @@ typedef std::uint32_t STime;
 		STime tTime;
 		bool hasPointer = false;
 		float pointerX = 0, pointerY = 0;
-#if defined(__ANDROID__)
+#if defined(S2_CAMERA_GESTURES)
 		TouchGestures::Gesture touchGesture;
+#endif
+#if defined(__ANDROID__)
 		const void* touchSkipTarget = nullptr;
 #endif
 	};
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 	bool InitInput( bool bNonExclusiveMode = false, int nSampleBufferSize = -1 );
 	bool DoneInput();
-#if defined(__ANDROID__)
+#if defined(S2_CAMERA_GESTURES)
 	void SetTouchMapHitTest(bool (*hitTest)(float x, float y));
+#endif
+#if defined(__ANDROID__)
 	void SetTouchSkipTarget(const void* (*getTarget)());
 	// Reports whether a still press rests on an inventory item with a tooltip.
 	void SetTouchItemHitTest(bool (*hitTest)(float x, float y));

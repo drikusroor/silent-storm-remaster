@@ -316,7 +316,7 @@ void CBaseCamera::SetLimits( const SCameraLimits &_sLimits )
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 void CBaseCamera::ProcessEvent( const NInput::SEvent &eEvent )
 {
-#if defined(__ANDROID__)
+#if defined(S2_CAMERA_GESTURES)
 	if ( eEvent.mMessage.cType == NInput::CT_TOUCH_CAMERA )
 	{
 		const auto &gesture = eEvent.mMessage.touchGesture;

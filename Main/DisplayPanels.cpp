@@ -198,8 +198,14 @@ wstring HelpKey(const string& key) {
 bool VisiblePanel(CInterface* ui,const char* id) {auto* panel=ui->GetChildByID(id);return IsValid(panel)&&panel->GetStyle(STYLE_VISIBLE);}
 void HidePanel(CInterface* ui,const char* id) {auto* panel=ui->GetChildByID(id);if(IsValid(panel))panel->SetStyle(STYLE_VISIBLE,false);}
 }
+static bool SwitchedOn(const char* variable) {return NGlobal::GetVar(variable,string(variable)=="input_mac_scroll_pan"?0:1).GetInt()!=0;}
+#if defined(__APPLE__)
+static const int trackpadRows=88; // two more switches
+#else
+static const int trackpadRows=0;
+#endif
 void CInterface::ShowConvenienceOptions() {
- ResetMouseCapture();Panel(this,"convenience_settings",400);UpdateConveniencePanels();
+ ResetMouseCapture();Panel(this,"convenience_settings",400+trackpadRows);UpdateConveniencePanels();
 }
 void CInterface::ShowKeyboardHelp() {
  ResetMouseCapture();keyboardHelpPage=0;Panel(this,"keyboard_help",680);UpdateConveniencePanels();
@@ -209,7 +215,7 @@ void CInterface::UpdateConveniencePanels() {
   CWindow* panel=GetChildByID("convenience_settings");BringWindowToTop(panel);
   Label(panel,"title",12,GetDBString(4402)+L"<color=FF392619><left>"+((wstring(L"<center>")+NDb::RemasterString("panels.convenience"))));
   const auto toggle=[&](const char* id,int y,const char* variable,const char* caption) {
-   wstring text=NDb::RemasterString(caption);text+=NGlobal::GetVar(variable,1).GetInt()?(NDb::RemasterString("panels.on")):(NDb::RemasterString("panels.off"));
+   wstring text=NDb::RemasterString(caption);text+=SwitchedOn(variable)?(NDb::RemasterString("panels.on")):(NDb::RemasterString("panels.off"));
    Button(panel,id,y,GetDBString(4402)+L"<color=FF392619><left>"+text);
   };
   toggle("convenience_compare",58,"ui_weapon_comparison","panels.compare_weapons");
@@ -221,9 +227,11 @@ void CInterface::UpdateConveniencePanels() {
   Label(panel,"speed_hint",186,GetDBString(4402)+L"<color=FF392619><left>"+(NDb::RemasterString("panels.single_player_turn_based_play")));
 #if defined(__APPLE__)
   toggle("convenience_numpad",220,"input_mac_numpad","panels.command_digits_as_numpad");
+  toggle("convenience_gestures",264,"input_mac_gestures","panels.trackpad_gestures");
+  toggle("convenience_scroll_pan",308,"input_mac_scroll_pan","panels.trackpad_scroll_pans");
 #endif
-  Button(panel,"convenience_keys",264,GetDBString(4402)+L"<color=FF392619><left>"+(NDb::RemasterString("panels.keyboard_reference_button")));
-  Button(panel,"convenience_close",344,GetDBString(4402)+L"<color=FF392619><left>"+((wstring(L"<center>")+NDb::RemasterString("panels.close"))));
+  Button(panel,"convenience_keys",264+trackpadRows,GetDBString(4402)+L"<color=FF392619><left>"+(NDb::RemasterString("panels.keyboard_reference_button")));
+  Button(panel,"convenience_close",344+trackpadRows,GetDBString(4402)+L"<color=FF392619><left>"+((wstring(L"<center>")+NDb::RemasterString("panels.close"))));
  }
  if(!VisiblePanel(this,"keyboard_help"))return;
  CWindow* panel=GetChildByID("keyboard_help");BringWindowToTop(panel);
@@ -276,8 +284,9 @@ bool CInterface::HandleConvenienceMessage(const SEvent& event) {
  }
  if(event.nEvent!=EVENT_NOTIFY)return false;
  const auto& id=event.szID;
- const char* variable=id=="convenience_compare"?"ui_weapon_comparison":id=="convenience_help"?"ui_keyboard_help":id=="convenience_numpad"?"input_mac_numpad":nullptr;
- if(variable)NGlobal::SetVar(variable,NGlobal::GetVar(variable,1).GetInt()?0:1);
+ const char* variable=id=="convenience_compare"?"ui_weapon_comparison":id=="convenience_help"?"ui_keyboard_help":id=="convenience_numpad"?"input_mac_numpad":
+  id=="convenience_gestures"?"input_mac_gestures":id=="convenience_scroll_pan"?"input_mac_scroll_pan":nullptr;
+ if(variable)NGlobal::SetVar(variable,SwitchedOn(variable)?0:1);
  else if(id=="convenience_speed") {const int speed=NGlobal::GetVar("game_other_turn_speed",1).GetInt();NGlobal::SetVar("game_other_turn_speed",speed>=1&&speed<4?speed+1:1);}
  else if(id=="convenience_keys")ShowKeyboardHelp();
  else if(id=="convenience_close")HidePanel(this,"convenience_settings");

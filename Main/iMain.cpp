@@ -36,9 +36,11 @@
 #include "GResource.h"
 #include "iLoading.h"   // NGame::ShowLoadingScreen / TermLoadingScreen -- loading-screen lifecycle on the load path
 #include "ModManager.h" // CModManager -- retail saves carry the active-mod list in the header (CICLoad/CICSave)
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(__APPLE__)
 #include "UIWindow.h"
 #include "iDesktopWindow.h"
+#endif
+#if defined(__ANDROID__)
 #include "GfxUtils.h"
 #include "../DBFormat/RemasterStrings.h"
 #include "iCommonUI.h"
@@ -758,14 +760,18 @@ void DrawTouchSkipProgress()
 	renderer.AddRect(CTRect<float>(x - radius, y - radius, x + radius, y + radius), ring,
 		CTRect<float>(0, 0, size, size));
 }
+#endif
 
+#if defined(S2_CAMERA_GESTURES)
 static bool TouchHitsMap(float x, float y)
 {
 	auto *mission = interfaces.empty() ? nullptr : dynamic_cast<NGame::IMission*>(interfaces.back().GetPtr());
 	if (!mission || !mission->GetWorld() || !mission->IsReady() || mission->IsSequence())
 		return false;
+#if defined(__ANDROID__)
 	if (mission->GetInterface()->GetTouchOverlay())
 		return false;
+#endif
 	auto *desktop = mission->GetDesktop();
 	auto *view = desktop ? desktop->GetClientWindow() : nullptr;
 	const int px = static_cast<int>(x), py = static_cast<int>(y);
@@ -781,7 +787,9 @@ static bool TouchHitsMap(float x, float y)
 			return false;
 	return true;
 }
+#endif
 
+#if defined(__ANDROID__)
 // A still press on an inventory, store or ground slot shows the item's tooltip instead of taking it.
 static bool TouchHoldsItem(float x, float y)
 {
@@ -797,8 +805,10 @@ void ConfigureMouse()
 	NUI::UpdateCursorMode();
 	NGame::IMission* mission=interfaces.empty() ? nullptr : dynamic_cast<NGame::IMission*>(interfaces.back().GetPtr());
 	S2Platform::AllowCameraMouseDrag(mission && mission->GetWorld() && mission->GetCamera());
-#if defined(__ANDROID__)
+#if defined(S2_CAMERA_GESTURES)
 	NInput::SetTouchMapHitTest(TouchHitsMap);
+#endif
+#if defined(__ANDROID__)
 	NInput::SetTouchSkipTarget(GetTouchSkipTarget);
 	NInput::SetTouchItemHitTest(TouchHoldsItem);
 #endif

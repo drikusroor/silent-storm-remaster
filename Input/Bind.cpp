@@ -342,7 +342,7 @@ float CBind::GetSpeed()
 {
 	return pBindCommand->fSpeed;
 }
-#if defined(__ANDROID__)
+#if defined(S2_CAMERA_GESTURES)
 void CBind::AddTouchDelta(float delta)
 {
 	fDelta += delta * pBindCommand->pCommand->fCoeff;

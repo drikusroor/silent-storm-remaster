@@ -5,6 +5,7 @@
 #include "Bind.h"
 #include "../MiscDll/Commands.h"
 #include "../Game/Platform.h"
+#include "../Game/MacTrackpad.h"
 #include <SDL3/SDL.h>
 #include <array>
 
@@ -19,9 +20,11 @@ std::array<bool, 8> buttons{};
 MacNumpadState macNumpad;
 #endif
 float motionX = 0, motionY = 0, wheelRemainder = 0;
+#if defined(S2_CAMERA_GESTURES)
+bool (*touchMapHitTest)(float, float) = nullptr;
+#endif
 #if defined(__ANDROID__)
 TouchGestures touch;
-bool (*touchMapHitTest)(float, float) = nullptr;
 const void* (*getTouchSkipTarget)() = nullptr;
 bool (*touchItemHitTest)(float, float) = nullptr;
 #endif
@@ -103,6 +106,8 @@ void ReleaseAll()
 {
 #if defined(__APPLE__)
   macNumpad.Reset();
+  S2Platform::EnableTrackpad(false, false);
+  S2Platform::TakeTrackpadGesture();
 #endif
 #if defined(__ANDROID__)
   touch.Reset();
@@ -123,6 +128,30 @@ int MouseButton(int button)
   if (button == SDL_BUTTON_MIDDLE) return 2;
   return button >= 4 && button <= 8 ? button - 1 : -1;
 }
+#if defined(__APPLE__)
+void HandleTrackpad()
+{
+  const auto& display = S2Platform::Display();
+  float x = 0, y = 0;
+  S2Platform::CursorPosition(&x, &y);
+  // Over the interface two-finger scrolling still moves lists.
+  const bool overMap = GetSection() == "game" && touchMapHitTest &&
+      touchMapHitTest(display.PixelToUI(x), display.PixelToUI(y));
+  const bool enabled = NGlobal::GetVar("input_mac_gestures", 1).GetInt() != 0;
+  S2Platform::EnableTrackpad(overMap && enabled,
+      overMap && NGlobal::GetVar("input_mac_scroll_pan", 0).GetInt() != 0);
+  const auto trackpad = S2Platform::TakeTrackpadGesture();
+  if (!trackpad) return;
+  TouchGestures::Gesture gesture;
+  gesture.action = TouchGestures::Action::Camera;
+  gesture.pan = {display.PixelToUI(display.WindowToPixelX(trackpad.panX)),
+                 display.PixelToUI(display.WindowToPixelY(trackpad.panY))};
+  gesture.zoom = trackpad.zoom;
+  gesture.yaw = trackpad.yaw;
+  Push(CT_TOUCH_CAMERA, -1, 0, true);
+  messages.back().touchGesture = gesture;
+}
+#endif
 #if defined(__ANDROID__)
 void HandleTouch(S2Platform::InputEvent input)
 {
@@ -181,17 +210,25 @@ bool InitInput(bool nonExclusive, int)
   exclusive = !nonExclusive; focused = S2Platform::Active();
   lastPump = S2Platform::Milliseconds() - 1;
   initialized = true;
+#if defined(__APPLE__)
+  S2Platform::StartTrackpad();
+#endif
   S2Platform::CaptureMouse(focused && exclusive);
   return true;
 }
 bool DoneInput()
 {
   if (initialized) ReleaseAll();
+#if defined(__APPLE__)
+  S2Platform::StopTrackpad();
+#endif
   initialized = focused = false;
   messages.clear(); return true;
 }
-#if defined(__ANDROID__)
+#if defined(S2_CAMERA_GESTURES)
 void SetTouchMapHitTest(bool (*hitTest)(float x, float y)) { touchMapHitTest = hitTest; }
+#endif
+#if defined(__ANDROID__)
 void SetTouchSkipTarget(const void* (*getTarget)()) { getTouchSkipTarget = getTarget; }
 void SetTouchItemHitTest(bool (*hitTest)(float x, float y)) { touchItemHitTest = hitTest; }
 std::optional<TouchGestures::SkipProgress> GetTouchSkipProgress()
@@ -281,6 +318,9 @@ void PumpMessages(bool focus, bool force)
       default: break;
     }
   }
+#if defined(__APPLE__)
+  if (focused) HandleTrackpad();
+#endif
 #if defined(__ANDROID__)
   if (focused) {
     // Drain queued motion, release and focus events before recognizing a hold.

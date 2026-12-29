@@ -38,7 +38,7 @@ public:
 	bool IsActive();
 	float GetDelta();
 	float GetSpeed();
-#if defined(__ANDROID__)
+#if defined(S2_CAMERA_GESTURES)
 	void AddTouchDelta(float delta);
 #endif
 

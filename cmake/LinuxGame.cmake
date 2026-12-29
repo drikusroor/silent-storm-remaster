@@ -25,11 +25,19 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_s2_prepare_inp
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${root}/diagnostics/PrepareLinuxSources.py"
   --source "${root}" --output "${_s2_game_root}" COMMAND_ERROR_IS_FATAL ANY)
 include("${root}/sources.cmake")
+if(APPLE)
+  # bgfx enables it for its own directory only, so it has to be enabled here first.
+  enable_language(OBJCXX)
+endif()
 include("${root}/cmake/Bgfx.cmake")
 
 add_library(s2_platform STATIC "${root}/Game/Platform.cpp")
 s2_target_link_libraries(s2_platform PUBLIC SDL3::SDL3)
 target_compile_features(s2_platform PUBLIC cxx_std_17)
+if(APPLE)
+  target_sources(s2_platform PRIVATE "${root}/Game/MacTrackpad.mm")
+  target_link_libraries(s2_platform PUBLIC "-framework Cocoa")
+endif()
 if(NOT TARGET s2_native_music)
   message(FATAL_ERROR "The Linux game requires S2_BUILD_MEDIA_PROBE and S2_BUILD_MINIAUDIO_MUSIC_PROBE")
 endif()

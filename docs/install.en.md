@@ -57,7 +57,10 @@ Other turns run at normal speed by default. The same menu offers ×2, ×3 and
 ×4 for enemy and ally turns in single-player turn-based play. Your own turns,
 real time, scripted sequences and network matches retain normal speed.
 On Mac, Command + 0–9, Command + `=` / `-` and Command + `.` act as numpad
-keys. You can disable these aliases in the same menu. The reference shows
+keys. You can disable these aliases in the same menu. On a Mac trackpad, pinching
+zooms the camera and twisting two fingers turns it. Two-finger scrolling also zooms
+by default; the same menu can switch it to panning the map. A mouse wheel always
+zooms. The reference shows
 current bindings; if F1 already has another assignment, open it with the
 **Keyboard reference…** button in Convenience settings.
 

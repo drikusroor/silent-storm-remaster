@@ -2062,7 +2062,8 @@ static void ObjectivesRowCompatibility()
 static void ConvenienceDefaultsAndInput()
 {
     Require(NGlobal::GetVar("ui_weapon_comparison").GetInt()==1 && NGlobal::GetVar("ui_keyboard_help").GetInt()==1 &&
-        NGlobal::GetVar("input_mac_numpad").GetInt()==1 && NGlobal::GetVar("game_other_turn_speed").GetInt()==1,
+        NGlobal::GetVar("input_mac_numpad").GetInt()==1 && NGlobal::GetVar("input_mac_gestures").GetInt()==1 && NGlobal::GetVar("input_mac_scroll_pan").GetInt()==0 &&
+        NGlobal::GetVar("game_other_turn_speed").GetInt()==1,
         "convenience defaults are incorrect");
     for(int speed=1;speed<=4;++speed) {
         Require(NGame::OtherTurnSpeed(speed,false,false,false,false,false)==speed,"speed selection was lost");

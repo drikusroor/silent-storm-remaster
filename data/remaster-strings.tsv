@@ -217,3 +217,5 @@ id	key	en	ru
 1900000216	save.background_autosave	Background autosave	Автосохранение при сворачивании
 1900000217	menu.exit_game	EXIT GAME	ВЫЙТИ ИЗ ИГРЫ
 1900000218	touch.inspect	Inspect	Осмотреть
+1900000219	panels.trackpad_gestures	Trackpad pinch and twist	Масштаб и поворот на трекпаде
+1900000220	panels.trackpad_scroll_pans	Two fingers pan the map	Два пальца двигают карту

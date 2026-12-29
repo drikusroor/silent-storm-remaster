@@ -931,6 +931,8 @@ bool CGamePlayOptionsUI::ProcessMessage( const SEvent &sEvent )
 				NGlobal::ResetVar("ui_weapon_comparison");
 				NGlobal::ResetVar("ui_keyboard_help");
 				NGlobal::ResetVar("input_mac_numpad");
+				NGlobal::ResetVar("input_mac_gestures");
+				NGlobal::ResetVar("input_mac_scroll_pan");
 				NGlobal::ResetVar("game_other_turn_speed");
 				NGlobal::ResetVar( "ui_showhints" );
 				NGlobal::ResetVar( "cheat_blood" );
@@ -1583,6 +1585,8 @@ START_REGISTER(iOptionsMenu)
 	REGISTER_VAR("ui_weapon_comparison",0,1.0f,true)
 	REGISTER_VAR("ui_keyboard_help",0,1.0f,true)
 	REGISTER_VAR("input_mac_numpad",0,1.0f,true)
+	REGISTER_VAR("input_mac_gestures",0,1.0f,true)
+	REGISTER_VAR("input_mac_scroll_pan",0,0.0f,true)
 	REGISTER_VAR("game_other_turn_speed",0,1.0f,true)
 	REGISTER_VAR( "ui_showicons",              0, 1.0f, true )
 	REGISTER_VAR( "ui_showhints",              0, 1.0f, true )

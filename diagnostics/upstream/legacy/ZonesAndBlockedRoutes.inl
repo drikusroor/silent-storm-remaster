@@ -230,3 +230,64 @@ static void ProneOnAdjacentTiles(const char* databasePath, const char* resourceP
     }
 }
 S2_TEST(UpstreamProneOnAdjacentTiles, Game().Timeout(60)) { ProneOnAdjacentTiles(t.Database(), t.Resources()); }
+
+#if defined(__APPLE__)
+// Trackpad gestures reach the mission camera through the ordinary input queue.
+static void MacTrackpadCamera(const char* databasePath, const char* resourcePath)
+{
+    NativeDisplayContext cleanup;
+    cleanup.Initialize(databasePath, resourcePath, "Silent Storm trackpad camera regression");
+    Require(NInput::InitInput(true), "trackpad fixture requires native input");
+    struct InputCleanup { ~InputCleanup() { NMainLoop::DoneInterface(); NInput::DoneInput(); } } inputCleanup;
+    NGame::InitLoadingScreen();
+    CObj<NRPG::CGlobalGame> game = NRPG::CreateGlobalGame(-1);
+    game->players.push_back(NRPG::CreateGlobalPlayer(vector<int>{54}));
+    CObj<NGame::CICBeginMission> enter = new NGame::CICBeginMission(
+        NDb::GetTemplVariant(810)->pTemplate->GetRecordID(), 810, vector<string>(), game);
+    enter->Exec();
+    CObj<NGame::CMission> mission = dynamic_cast<NGame::CMission*>(NMainLoop::GetCurrentInterfaceForHarness());
+    Require(mission, "trackpad fixture did not open a tactical mission");
+    auto drain = [&]() {
+        int gestures = 0;
+        NInput::PumpMessages(true, true);
+        NInput::SEvent event;
+        while (NInput::GetEvent(&event)) {
+            gestures += event.mMessage.cType == NInput::CT_TOUCH_CAMERA;
+            mission->GetCamera()->ProcessEvent(event);
+        }
+        return gestures;
+    };
+    STime time = 100000;
+    ICamera::SCameraPos start;
+    mission->GetCamera()->Update(time);
+    mission->GetCamera()->GetPlacement(&start);
+    auto apply = [&](const S2Platform::TrackpadGesture& gesture) {
+        mission->GetCamera()->SetPlacement(start);
+        drain();
+        S2Platform::AddTrackpadGesture(gesture);
+        Require(drain() == 1, "a trackpad gesture did not become one camera event");
+        for (int frame = 0; frame < 60; ++frame) mission->GetCamera()->Update(time += 16);
+        ICamera::SCameraPos result;
+        mission->GetCamera()->GetPlacement(&result);
+        return result;
+    };
+    S2Platform::TrackpadGesture idle, spread, pinched, clockwise, pan;
+    idle.yaw = 1e-6f;
+    spread.Pinch(0.3);
+    pinched.Pinch(-0.3);
+    clockwise.Twist(-20);
+    pan.panX = 60;
+    const auto rest = apply(idle), closer = apply(spread), farther = apply(pinched), turned = apply(clockwise), moved = apply(pan);
+    std::printf("trackpad camera: rod=%.3f spread=%.3f pinch=%.3f yaw=%.3f twist=%.3f pan=%.3f\n", rest.fRod, closer.fRod,
+        farther.fRod, rest.fYaw, turned.fYaw, fabs(moved.ptAnchor - rest.ptAnchor));
+    std::fflush(stdout);
+    Require(fabs(closer.fRod) < fabs(rest.fRod) && fabs(farther.fRod) > fabs(rest.fRod), "pinching did not zoom the camera");
+    Require(fabs(turned.fYaw - rest.fYaw) > 0.01f, "twisting did not turn the camera");
+    Require(fabs(moved.ptAnchor - rest.ptAnchor) > 0.05f, "two-finger scrolling did not pan the camera");
+    Require(!S2Platform::TakeTrackpadGesture(), "a consumed gesture stayed pending");
+}
+S2_TEST(NativeMacTrackpadCamera, Game().InGameDirectory().UserProfile().Label("extended").Label("native-display").Timeout(120))
+{
+    MacTrackpadCamera(t.Database(), t.Resources());
+}
+#endif

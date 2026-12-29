@@ -205,6 +205,7 @@ namespace NRPG { int GetAttackerTileToHit(const NWorld::CUnit*,const CVec3,int,N
 #include "../../DBFormat/DataRPG.h"
 #include "../../Main/iShowClue.h"
 #include "../../Game/Platform.h"
+#include "../../Game/MacTrackpad.h"
 #include <SDL3/SDL.h>
 #include "../../Main/GGeometryPositionHash.h"
 using GeometryTestHash = NGScene::SGeometryPosHash;
