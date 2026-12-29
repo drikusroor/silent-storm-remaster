@@ -28,6 +28,9 @@ TouchGestures touch;
 const void* (*getTouchSkipTarget)() = nullptr;
 bool (*touchItemHitTest)(float, float) = nullptr;
 #endif
+// One wheel detent in raw units (WHEEL_DELTA). It is also the wheel's
+// granularity, which the binds divide by.
+constexpr float wheelDetent = 120;
 int KeyboardAction(int offset) { return (1 << 24) | offset; }
 
 int VirtualKey(SDL_Scancode scan)
@@ -304,9 +307,9 @@ void PumpMessages(bool focus, bool force)
         break;
       }
       case SDL_EVENT_MOUSE_WHEEL:
-        // Legacy binds expect +/-120 per wheel detent.
+        // Raw wheel values are +/-120 per detent, as DirectInput reported them.
         Axis(&wheelRemainder, 8, event.wheel.y *
-            (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -120.0f : 120.0f)); break;
+            (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -wheelDetent : wheelDetent)); break;
       case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
         const int button = MouseButton(event.button.button);
         const bool down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
@@ -385,6 +388,7 @@ int GetControlID(const string& name)
 void GetControlInfo(int action, EControlType* type, float* granularity)
 {
   *type = CT_UNKNOWN; *granularity = 1;
+  if (action == 8) *granularity = wheelDetent;
   if (action == 0 || action == 4 || action == 8) { *type = CT_AXIS; return; }
   if (action >= 12 && action <= 19) { *type = CT_KEY; return; }
   for (const SDLKeyInfo& key : sdlKeys)
