@@ -5,8 +5,10 @@
 ## Engine
 
 1. Tag the commit with a tag beginning with `v` and push the tag to the repository. Use a hyphen in the tag for a prerelease.
-2. Wait for [Engine CI and release](../.github/workflows/engine-release.yml) to finish. The workflow builds and checks the three desktop engine archives, the Android APK, and three [launcher](launcher.en.md) archives. It publishes them in one release with `SHA256SUMS`.
+2. Wait for [Engine CI and release](../.github/workflows/engine-release.yml) to finish. The workflow builds and checks the three desktop engine archives and the Android APK. By default it takes the three [launcher](launcher.en.md) archives from the previous release. It publishes everything in one release with `SHA256SUMS`.
 3. Check the assets and installation links on the [Releases page](https://github.com/mrartanis/silent-storm-remaster/releases). If an upload stops at a draft, rerun the workflow.
+
+The launcher is rebuilt only if the message of any commit since the previous release contains `[rebuild-launcher]`. Add the marker when you change the launcher, its build, or the bundled extractors. If launcher files changed without the marker, the workflow shows a warning and reuses the previous archives.
 
 For test archives, run **Engine CI and release** manually for the engine or **Desktop launcher** for the launcher. Download the archives from that run.
 

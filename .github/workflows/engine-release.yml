@@ -471,15 +471,58 @@ jobs:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ steps.android-compiler-cache.outputs.cache-primary-key }}
 
+  launcher-plan:
+    name: Choose the launcher archives
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      rebuild: ${{ steps.plan.outputs.rebuild }}
+      source: ${{ steps.plan.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: launcher
+      - name: Look for the rebuild marker since the previous release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$(gh release view --json tagName --jq .tagName)"
+          [[ "$source" == v* ]]
+          messages="$(git log --format=%B "$source..$GITHUB_SHA")"
+          rebuild=false
+          if [[ "$messages" == *'[rebuild-launcher]'* ]]; then
+            rebuild=true
+          elif ! git diff --quiet "$source" "$GITHUB_SHA" -- launcher packaging .github/workflows/launcher-release.yml; then
+            echo "::warning::Launcher files changed since $source, but no commit has [rebuild-launcher]; reusing the $source launcher"
+          fi
+          echo "rebuild=$rebuild, previous release $source"
+          echo "rebuild=$rebuild" >> "$GITHUB_OUTPUT"
+          echo "source=$source" >> "$GITHUB_OUTPUT"
+
   launcher:
     name: Build and verify desktop launcher archives
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: launcher-plan
+    if: needs.launcher-plan.outputs.rebuild == 'true'
     uses: ./.github/workflows/launcher-release.yml
 
   publish:
     name: Publish tagged engine release
-    needs: [build, android, launcher]
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, android, launcher-plan, launcher]
+    # The launcher job is skipped when its archives come from the previous release.
+    if: >-
+      !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
+      needs.build.result == 'success' && needs.android.result == 'success' &&
+      needs.launcher-plan.result == 'success' &&
+      (needs.launcher.result == 'success' ||
+       needs.launcher.result == 'skipped' && needs.launcher-plan.outputs.rebuild == 'false')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -496,10 +539,27 @@ jobs:
           path: dist
 
       - uses: actions/download-artifact@v4
+        if: needs.launcher-plan.outputs.rebuild == 'true'
         with:
           pattern: launcher-package-*
           merge-multiple: true
           path: dist
+
+      - name: Reuse the launcher archives of the previous release
+        if: needs.launcher-plan.outputs.rebuild == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_TAG: ${{ needs.launcher-plan.outputs.source }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release download "$SOURCE_TAG" --dir previous --pattern 'silent-storm-launcher-*' --pattern SHA256SUMS
+          cd previous
+          grep 'silent-storm-launcher-' SHA256SUMS > launcher.sha256
+          test "$(wc -l < launcher.sha256)" -eq 3
+          sha256sum --strict --check launcher.sha256
+          mv silent-storm-launcher-* ../dist/
 
       - name: Verify and publish engine and launcher archives
         env:

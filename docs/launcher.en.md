@@ -110,7 +110,8 @@ on all platforms. The matching source archive and license notices are included.
 2. For publication, use the usual `v*` engine tag. The [engine release](releasing.en.md)
    includes three verified `silent-storm-launcher-*` archives and lists their
    hashes in `SHA256SUMS`. Archive names stay the same across releases for the
-   direct download links in the README.
+   direct download links in the README. Without `[rebuild-launcher]` in a commit
+   message, the archives come from the previous release.
 
 The CI macOS build uses an ad hoc signature. For a standard Gatekeeper launch
 after download, the app needs Developer ID signing and Apple notarization.
