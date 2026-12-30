@@ -6,6 +6,7 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 #include "DG.h"
 #include "GResource.h"
+#include "Relief.h"
 #include "GPixelFormat.h"
 #include "..\Misc\2DArray.h"
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -28,6 +29,8 @@ class CSWTextureData: public CObjectBase
 public:
 	vector<CArray2D<NGfx::SPixel8888> > mips;
 	vector<CArray2D<SBumpPixel> > bumpMips;
+	S2Relief::Map relief;
+	bool materialLayer = false;
 	// Layout coordinates stay in database texels even when the loaded image is denser.
 	float texelScaleX = 1, texelScaleY = 1;
 

@@ -339,7 +339,8 @@ CTexture* MakeTexture( int nXSize, int nYSize, int nMipLevels, int nPixelID, ETe
 CCubeTexture* MakeCubeTexture( int nSize, int nMipLevels, int nPixelID, ETextureUsage eUsage );
 // For textures whose contents are final after loading: frees the CPU copy, the GPU keeps the texels.
 // The caller must own the texture and never lock it again. Shared atlases and targets are left as is.
-void ReleaseCpuCopy( CTexture *pTexture );
+void ReleaseCpuCopy( CTexture *pTexture, bool completeHDMips = false );
+void SetRelief( CTexture *pTexture, const S2Relief::Map &map );
 void ReleaseCpuCopy( CCubeTexture *pTexture );
 CTexture* GetTextureCache();
 CTexture* GetTransparentTextureCache();

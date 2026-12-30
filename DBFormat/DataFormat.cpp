@@ -843,6 +843,12 @@ void CParticleInstance::Import()
 		sprintf( buf, "Texture%d", i );
 		NDatabase::ImportField( buf, &pTextures[i] );
 	}
+	if ( bIsCrown )
+		for ( int i = 0; i < N_CROWN_BUMPS; ++i )
+		{
+			sprintf( buf, "BumpTexture%d", i );
+			NDatabase::ImportField( buf, &crownBumpIDs[i] );
+		}
 	NDatabase::ImportField( "GlueToEffectBone", &nGlueToBone );
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////

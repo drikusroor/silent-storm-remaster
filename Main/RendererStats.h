@@ -6,6 +6,8 @@
 namespace NGfx {
 struct BgfxTextureCopyStats { uint64_t heldBytes, releasedBytes; unsigned lockedAfterRelease; };
 BgfxTextureCopyStats TextureCopyStats();
+struct BgfxTexturePool { unsigned used, capacity; };
+BgfxTexturePool TexturePool();
 // Transient geometry ring use as reported by bgfx, in bytes, and the number of
 // game draws that went through the ring instead of cached GPU buffers.
 struct BgfxTransientStats { uint32_t vbUsed, ibUsed, vbPeak, ibPeak, vbLimit, ibLimit; uint64_t draws; };

@@ -11,6 +11,7 @@
 #endif
 #include <cstdint>
 #include <cstring>
+#include "DGHistory.h"
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 #ifdef _MAPEDIT 
 	const int N_HOLD_TIME = 16384; // must be power of 2
@@ -43,6 +44,23 @@ void ClearHoldQueue()
 {
 	for ( int i = 0; i < N_HOLD_TIME; ++i )
 		holdQueue[i].clear();
+}
+
+void TrimDGHistory(unsigned usedTextures, unsigned maxTextures)
+{
+	// A full mission can load over a thousand textures before bgfx retires
+	// the previous frame. Leave a third of the pool for that transition.
+	if ( !maxTextures || usedTextures * 3 < maxTextures * 2 )
+		return;
+	// Touch() can wait up to 127 frames before renewing a reference.
+	// Keep two complete touch intervals, even on a map with heavy churn.
+	const int keep = 256;
+	static int lastTrim = -keep;
+	if ( nDGCurrentFrame >= lastTrim && nDGCurrentFrame - lastTrim < 32 )
+		return;
+	lastTrim = nDGCurrentFrame;
+	for ( int age = N_HOLD_TIME - 1; age >= keep; --age )
+		holdQueue[(nDGCurrentFrame + N_HOLD_TIME - age) & (N_HOLD_TIME - 1)].clear();
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////

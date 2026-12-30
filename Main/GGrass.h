@@ -18,6 +18,8 @@ class CGrassPosition: public CObjectBase
 {
 	OBJECT_BASIC_METHODS( CGrassPosition );
 public:
+	// Visual-only shoots. Excluded from save data and the terrain spot pass.
+	vector<CVec3> shoots;
 	ZDATA
 	vector<CVec3> positions;
 	ZEND int operator&( CStructureSaver &f ) { f.Add(2,&positions); return 0; }

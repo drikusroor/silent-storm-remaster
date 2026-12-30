@@ -711,9 +711,11 @@ static NUI::CWindow* HarnessFindWindow(NUI::CWindow* window,const string& id) {
 //   camerastatus    log software-cursor position and camera anchor
 //   perfpose <x> <y> <z> <yaw> <pitch> <rod> set a reproducible camera pose
 //   perfoscillate <dx> <dy> <dz> <even frames> move every frame; 0 restores origin
+//   perfsweep <rod> <yaw delta> <even frames> smooth round trip for LOD checks
 //   texturestatus report opt-in texture quality/residency and GPU memory
 //   uitextureprobe <texture-ID>|off|status draw actual UI whole/partial/reversed/clipped sampling
 //   perfmotionstatus log remaining frames for a continuous camera-motion probe
+//   netobjects       list object IDs and damage stages (also works in a single-player mission)
 //   perffloor <-3..4> change the actual scene cut floor (range/lock still apply)
 //   perflighting <0..3> isolate lighting: bit 1 disables sun shadows, bit 2 disables CL
 //   explstatus      log queued and in-flight explosion tracker counts
@@ -736,6 +738,7 @@ static ICamera::SCameraPos g_harnessMotionOrigin;
 static CVec3 g_harnessMotionDelta;
 static int g_harnessMotionFrames = 0;
 static int g_harnessMotionFrame = 0;
+static float g_harnessSweepRod = 0, g_harnessSweepYaw = 0;
 
 // Move before every rendered frame, so screenshots cover recovery while moving.
 static void HarnessCameraMotionTick()
@@ -744,7 +747,14 @@ static void HarnessCameraMotionTick()
     auto* mission=dynamic_cast<NGame::IMission*>(NMainLoop::GetCurrentInterfaceForHarness());
     if (!mission || !mission->GetCamera()) { g_harnessMotionFrames=0; return; }
     ICamera::SCameraPos pos=g_harnessMotionOrigin;
-    if ((++g_harnessMotionFrame % 2) != 0) pos.ptAnchor+=g_harnessMotionDelta;
+    ++g_harnessMotionFrame;
+    if (g_harnessSweepRod > 0) {
+        const int total = g_harnessMotionFrame + g_harnessMotionFrames - 1;
+        const float t = g_harnessMotionFrame == total ? 0.f :
+            .5f - .5f * std::cos(6.28318530718f * g_harnessMotionFrame / total);
+        pos.fRod += t * (g_harnessSweepRod - pos.fRod);
+        pos.fYaw += t * g_harnessSweepYaw;
+    } else if (g_harnessMotionFrame % 2) pos.ptAnchor+=g_harnessMotionDelta;
     mission->GetCamera()->SetPlacement(pos);
     if (--g_harnessMotionFrames == 0) SaveLoadDiag("[harness] perf motion complete\n");
 }
@@ -841,7 +851,7 @@ static bool HarnessPoll()   // returns false to request main-loop exit
 		auto* mission=dynamic_cast<NGame::IMission*>(NMainLoop::GetCurrentInterfaceForHarness());
 		auto* world=mission?dynamic_cast<NWorld::CWorld*>(mission->GetWorld()):nullptr;
 		if(sCmd=="netmenu")NMainLoop::Command(new NGame::CICNetworkMenu);
-		else if(!world || !world->bNetworkArena)SaveLoadDiag("[network] no active match\n");
+		else if(!world || (!world->bNetworkArena && sCmd!="netobjects"))SaveLoadDiag("[network] no active match\n");
 		else if(sCmd=="netstatus") {
 			const int local=mission->GetActivePlayer()->GetPlayer()->GetScenarioPlayerID();
 			const int turn=world->GetCurrentPlayer()?world->GetCurrentPlayer()->GetScenarioPlayerID():-1;
@@ -1006,6 +1016,13 @@ static bool HarnessPoll()   // returns false to request main-loop exit
         S2Perf::Get().freezeFaces = sCmd == "perffaces 0";
         SaveLoadDiag("[harness] perf freeze_faces=%d\n",S2Perf::Get().freezeFaces?1:0);
     }
+    else if(sCmd=="capturestatus") {
+        for(const char* name : {"gfx_antialiasing","gfx_anisotropic_filter","gfx_shadow_pcf",
+                                "gfx_shadows","gfx_hd_textures","gfx_terrain_565","gfx_terrain_bilinear",
+                                "gfx_texture_mip","gfx_cl_use_bump","gfx_depth_tex_resolution",
+                                "diag_hide_ui","gfx_relief","gfx_grass_detail","gfx_crown_detail","gfx_crown_twigs"})
+            SaveLoadDiag("[capture] %s=%d\n",name,NGlobal::GetVar(name,-1).GetInt());
+    }
     else if(sCmd=="perfcamera 0" || sCmd=="perfcamera 1") {
         auto* mission=dynamic_cast<NGame::IMission*>(NMainLoop::GetCurrentInterfaceForHarness());
         if(mission && mission->GetCamera()) {
@@ -1096,6 +1113,22 @@ static bool HarnessPoll()   // returns false to request main-loop exit
             SaveLoadDiag("[harness] perf world frozen=%d\n",NGlobal::GetVar("diag_freeze_world_clock",0).GetInt());
         } else SaveLoadDiag("[harness] perf world rejected\n");
     }
+    else if ( sCmd.compare(0,10,"perfsweep ")==0 ) {
+        float rod=0, yaw=0;
+        int frames=0;
+        auto* mission=dynamic_cast<NGame::IMission*>(NMainLoop::GetCurrentInterfaceForHarness());
+        if(mission && mission->GetCamera() && sscanf(sCmd.c_str(),"perfsweep %f %f %d",&rod,&yaw,&frames)==3 &&
+           std::isfinite(rod) && rod>=5 && rod<=150 && std::isfinite(yaw) && fabs(yaw)<=6.284f &&
+           frames>=4 && frames<=2400 && frames%2==0) {
+            auto* camera=mission->GetCamera();
+            if(g_harnessMotionFrames) camera->SetPlacement(g_harnessMotionOrigin);
+            camera->GetPlacement(&g_harnessMotionOrigin);
+            if(!camera->IsCameraFrozen())camera->FreezeCamera(true);
+            g_harnessSweepRod=rod; g_harnessSweepYaw=yaw;
+            g_harnessMotionFrames=frames; g_harnessMotionFrame=0;
+            SaveLoadDiag("[harness] perf sweep frames=%d frozen=%d\n",frames,camera->IsCameraFrozen()?1:0);
+        } else SaveLoadDiag("[harness] perf sweep rejected\n");
+    }
     else if ( sCmd.compare(0,14,"perfoscillate ")==0 ) {
         CVec3 delta; int frames=0;
         auto* mission=dynamic_cast<NGame::IMission*>(NMainLoop::GetCurrentInterfaceForHarness());
@@ -1105,6 +1138,7 @@ static bool HarnessPoll()   // returns false to request main-loop exit
             if(g_harnessMotionFrames) mission->GetCamera()->SetPlacement(g_harnessMotionOrigin);
             mission->GetCamera()->GetPlacement(&g_harnessMotionOrigin);
             for(int i=0;i<8 && !mission->GetCamera()->IsCameraFrozen();++i) mission->GetCamera()->FreezeCamera(true);
+            g_harnessSweepRod=0;
             g_harnessMotionDelta=delta; g_harnessMotionFrames=frames; g_harnessMotionFrame=0;
             SaveLoadDiag("[harness] perf motion frames=%d frozen=%d\n",frames,mission->GetCamera()->IsCameraFrozen()?1:0);
         } else SaveLoadDiag("[harness] perf motion rejected\n");

@@ -16,6 +16,7 @@ static void OutputDebugString(const char *message) { std::fputs(message, stderr)
 #endif
 #endif
 #include "GResource.h"
+#include "Relief.h"
 #include "../FileIO/PortablePackageIndex.h"
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 namespace NGScene
@@ -174,6 +175,8 @@ struct SResolvedResource
     string path;
     IFilesPackage *package = 0;
     bool found = false;
+    bool fromHD = false;
+    bool fromBase = false;
 };
 // A higher layer always wins, whether its asset is loose or packed. Within a
 // layer loose patch files still override that layer's archive. Both loading
@@ -187,6 +190,8 @@ static SResolvedResource ResolveResource( const char *name, int id )
         if ( szDirs[k] == hdDirectory && !HDTexturesEnabled() ) continue;
         if ( szDirs[k] == hdDirectory && strcmp(name, "Textures") != 0 && strcmp(name, "LRTextures") != 0 )
             continue;
+        result.fromHD = szDirs[k] == hdDirectory;
+        result.fromBase = k == 0;
         string resolved;
         if ( S2FileIO::ResolveGameResourcePath(szDirs[k] + suffix, &resolved) )
         {
@@ -302,6 +307,48 @@ CFileRequest::CFileRequest( const char *_pszResName, const SPartKey &_key )
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 static NWin32Helper::CCriticalSection readResource;
 static std::atomic<bool> bIsFileReading(false);
+bool CFileRequest::LoadRelief( S2Relief::Map &map, unsigned width, unsigned height ) const
+{
+    // A mod's diffuse must never inherit relief from a shadowed HD asset.
+    if (!S2Relief::Quality() || !HDDetailAvailable() ||
+        strcmp(pszResName, "Textures") != 0) return false;
+    // Both DXT mode keys point at the same HD image. Author one map per DB ID.
+    const int diffuseID = S2Relief::DiffuseID(nID);
+    // Two roads use original-size textures. Never apply their tracks to a mod.
+    if (!fromHD && !(fromBase && (diffuseID == 6151 || diffuseID == 6166))) return false;
+    const string path = hdDirectory + "relief/" + std::to_string(diffuseID) + ".s2h";
+    bool ok = false;
+    if (FILE *f = fopen(path.c_str(), "rb"))
+    {
+        ok = map.Read(f, width, height);
+        fclose(f);
+    }
+    else
+    {
+        // The installer accepts Textures*.res. Use a separate key space so
+        // older clients can read both diffuse aliases without seeing heights.
+        NWin32Helper::CCriticalSectionLock lock(packageWork);
+        const int key = diffuseID | 0x02000000;
+        try
+        {
+            IFilesPackage *pack = GetLayerPackage(hdDirectory, "Textures-9000");
+            if (!pack || !DoesFileExist(pack, key)) return false;
+            CPackageStream stream(pack, key);
+            int remaining = stream.GetSize();
+            ok = map.ReadData([&](void *dest, unsigned size, bool last) {
+                if (remaining < int(size) || (last && remaining != int(size))) return false;
+                stream.Read(dest, size);
+                remaining -= int(size);
+                return true;
+            }, width, height);
+        }
+        catch (...) { ok = false; }
+    }
+    if (ok && std::getenv("S2_RELIEF_TRACE"))
+        fprintf(stderr, "Relief source %d %ux%u %.4f\n", diffuseID, width, height, map.depth);
+    if (!ok) fprintf(stderr, "Ignoring invalid relief map for texture %d\n", nID);
+    return ok;
+}
 void CFileRequest::Read()
 {
 	ASSERT(!bIsReady.load());
@@ -315,6 +362,8 @@ void CFileRequest::Read()
 	try
 	{
         const SResolvedResource resource = ResolveResource(pszResName, nID);
+        fromHD = resource.fromHD;
+        fromBase = resource.found && resource.fromBase;
         if ( resource.package )
         {
             CPackageStream f(resource.package, nID);

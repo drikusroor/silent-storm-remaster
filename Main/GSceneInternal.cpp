@@ -1,4 +1,7 @@
 #include "StdAfx.h"
+#include "GResource.h"
+#include "DGHistory.h"
+#include "RendererStats.h"
 #include "../diagnostics/FrameProfiler.h"
 #include "Gfx.h"
 #include "GInit.h"
@@ -2005,6 +2008,30 @@ void CGScene::Draw( CTransformStack *pTS, CTransformStack *pClipTS, NGfx::CRende
 	else
 		pTransp = new CTransparentRenderer( *pTS, CTPoint<int>(N_DEFAULT_RT_RESOLUTION,N_DEFAULT_RT_RESOLUTION), false,
 			pFakeParticleLM->GetParticleColor(), pFakeParticleLM->GetNormalColor() );
+	// Only the colour pass receives this direction. Shadow-map billboards
+	// keep their original silhouettes and do not shade one another twice.
+	if ( CrownLightingEnabled() && HDDetailAvailable() && !NGfx::IsTnLDevice() &&
+		NGlobal::GetVar("gfx_crown_detail",1).GetInt() )
+	{
+		float brightest = 0;
+		for ( auto &light : lights )
+		{
+			if ( !IsValid(light) )
+				continue;
+			CDynamicCast<CDirectionalLight> directional(light);
+			if ( !directional )
+				continue;
+			CDirectionalLight::SRadianceInfo info;
+			directional->GetRadianceInfo( &info, renderPath );
+			const float power = info.vColor * info.vColor;
+			if ( power > brightest && info.vDirection * info.vDirection > 0.0001f )
+			{
+				brightest = power;
+				pTransp->crownSun = -info.vDirection;
+				Normalize( &pTransp->crownSun );
+			}
+		}
+	}
 	CRenderWrapper renderWrapper( this );
 	int nUseIgnoreMark = N_SKIP_IGNORED_TEST;
 	if ( hsrMode != HSR_NONE )
@@ -2184,7 +2211,9 @@ static CTransparentRenderer* CreateFakeTranspRender( const CVec3 &vLightDir )
 	SHMatrix particleCam;
 	MakeMatrix( &particleCam, CVec3(0,0,0), vLightDir );
 	particleTS.SetCamera( particleCam );
-	return new CTransparentRenderer( particleTS, ptFakeRegisterSize, true, 0, 0 );
+	auto *depthParticles = new CTransparentRenderer( particleTS, ptFakeRegisterSize, true, 0, 0 );
+	depthParticles->projectionY = 0; // keep the original shadow casters
+	return depthParticles;
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 void CRenderWrapper::FormDepthList( CTransformStack *pTS, const CVec3 &vDir, CSceneFragments *pRes, IRender::EDepthType dt )
@@ -2293,6 +2322,8 @@ void CopyRegisterOnScreen( const CTRect<float> &rScreenRect, ERegisterCopyMode m
 void Flip()
 {
 	NGfx::Flip();
+	const auto pool = NGfx::TexturePool();
+	TrimDGHistory(pool.used, pool.capacity);
 
 	lastFrameStats.nSceneTris = 0;
 	lastFrameStats.nParticles = 0;

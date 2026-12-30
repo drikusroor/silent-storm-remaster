@@ -103,6 +103,8 @@ void CSWTexture::LoadTexture()
 		{
 			pValue->texelScaleX = float(hdr.nSizeX) / logicalWidth;
 			pValue->texelScaleY = float(hdr.nSizeY) / logicalHeight;
+			pValue->materialLayer = true;
+			file.LoadRelief( pValue->relief, hdr.nSizeX, hdr.nSizeY );
 		}
 	}
 	catch(...)

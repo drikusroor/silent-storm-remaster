@@ -5,6 +5,7 @@
 #endif // _MSC_VER > 1000
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 #include "DG.h"
+#include "GrassDetail.h"
 #include "A5Time.h"
 // IParticleFilter must be COMPLETE here, not forward-declared: CParticleAnimator serializes a
 // CObj<IParticleFilter> (tag 8), and CastToObjectBase picks its overload on whether T* converts to
@@ -71,7 +72,14 @@ class CGrassAnimator : public CPtrFuncBase<CParticleEffect>
 	CDGPtr< CPtrFuncBase<NGfx::CTexture> > pGrassTexture;
 	ZEND int operator&( CStructureSaver &f ) { f.Add(2,&pDBGrass); f.Add(3,&pGrassTracker); f.Add(4,&pGrassPos); f.Add(5,&pTime); f.Add(6,&nLayer); f.Add(7,&pGrassTexture); return 0; }
 protected:
-	virtual bool NeedUpdate() { return pTime.Refresh() | pGrassPos.Refresh(); }
+	virtual bool NeedUpdate()
+	{
+		const bool tick = pTime.Refresh();
+		if ( !pGrassPos.Refresh() ) return tick;
+		// Invalidate both old blades and extra shoots after a blast.
+		if ( S2Grass::Enabled() ) pValue = 0;
+		return true;
+	}
 	virtual void Recalc();
 public:
 	CGrassAnimator() {}

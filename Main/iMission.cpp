@@ -1360,7 +1360,9 @@ void CMission::Step()
 		GetCamera()->SetScreenRect( CTRect<float>( float( sScrClientRect.x1 ) / S2UI::Width(), float( sScrClientRect.y1 ) / S2UI::Height(), float( sScrClientRect.x2 ) / S2UI::Width(), float( sScrClientRect.y2 ) / S2UI::Height() ) );
 
 		int nFlags = bRenderWorld ? N_RENDERMODE_3D : 0;	// retail @0x5a3d11 gates 3D on bRenderWorld
-		if ( !bHideInterface )
+		if ( NGlobal::GetVar("diag_hide_ui",0).GetInt() )
+			GetCamera()->SetScreenRect( CTRect<float>(0,0,1,1) );
+		else if ( !bHideInterface )
 			nFlags |= N_RENDERMODE_2D;
 
 		NGScene::ClearScreenZBuffer();

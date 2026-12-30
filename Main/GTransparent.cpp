@@ -31,6 +31,8 @@ CTransparentRenderer::CTransparentRenderer( const CTransformStack &ts, const CTP
 	orientation.vBasic[2] = CVec3( invRoot._13, invRoot._23, invRoot._33 );
 	orientation.vBasic[3] = invRoot.GetTranslation();
 	orientation.vDepth = CVec3( -ts.Get().forward.wx, -ts.Get().forward.wy, -ts.Get().forward.wz );;
+	projectionY = 0.5f * fabsf( ts.GetProjection().forward._22 );
+	projectionW = ts.Get().forward._44;
 
 	bUseFakeLM = _bUseFakeLM;
 	if ( bUseFakeLM )
@@ -71,6 +73,9 @@ void CTransparentRenderer::AllocParticlesWriteBuffer()
 	else
 		pParticlesGeometry = pShaderParticlesGeometry = new CShaderParticlesGeometry( orientation, vNormal );
 	pParticlesTrilist = new CParticlesTriList;
+	pParticlesGeometry->crownSun = crownSun;
+	pParticlesGeometry->projectionY = projectionY;
+	pParticlesGeometry->projectionW = projectionW;
 	nTargetParticle = 0;
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -59,6 +59,7 @@ struct SParticleLightInfo
 struct STransparentTexturePlace
 {
 	NGfx::SShortTextureUV vUVs[4];
+	DWORD crown[4] = {}; // optional UV and tangent light, separate from diffuse and lightmap
 };
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 struct SParticleOrientationInfo
@@ -72,6 +73,14 @@ class IMaterial;
 class IParticleOutput
 {
 public:
+	// View-local only. Keep the serialized particle orientation unchanged.
+	CVec3 crownSun = CVec3(0,0,0); // zero on depth/occluder passes
+	float projectionY = 0, projectionW = 0;
+	float ProjectedScale( const CVec3 &pos ) const
+	{
+		const float w = projectionW - pos * GetDepth();
+		return w > 0.001f ? projectionY / w : 0;
+	}
 	virtual const SParticleOrientationInfo& GetOrientationInfo() const = 0;
 	const CVec3& GetDepth() const { return GetOrientationInfo().vDepth; }
 	virtual void AddParticle( const CVec3 vPos[4], DWORD dwColor, const STransparentTexturePlace &tex,
@@ -108,6 +117,7 @@ struct SParticleFrame
 	bool bLastCycle;
 };
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+bool CrownLightingEnabled();
 class CStandardParticleEffect: public CParticleEffect
 {
 	OBJECT_BASIC_METHODS(CStandardParticleEffect);
@@ -120,6 +130,20 @@ public:
 	CDGPtr< CPtrFuncBase<CParticlesInfo>, CPtr<CPtrFuncBase<CParticlesInfo> > > pInfo;
 	CVec2 vWrap;
 
+	// Render-only state, rebuilt by the animator after loading a save.
+	struct SCrownSlot
+	{
+		int color = 0, normal = 0;
+		bool inherited = false, traced = false;
+		CObj<CPtrFuncBase<NGfx::CTexture> > texture;
+	};
+	int crownInstance = 0, crownParticle = 0;
+	vector<SCrownSlot> crownSlots;
+	vector<CVec2> crownLight;
+	CVec3 cachedSun = CVec3(0,0,0);
+	void InitCrown( int instanceID );
+	void ShadeCrown( const CParticlesInfo &particles, const CVec3 &sun );
+
 	void AddParticles( IParticleOutput *pRender );
 	virtual bool IsEmpty() const { return frames.empty(); }
 };
@@ -128,6 +152,7 @@ class CGrassParticleEffect: public CParticleEffect
 {
 	OBJECT_BASIC_METHODS(CGrassParticleEffect);
 public:
+	int baseCount = -1;
 	float fTEffect;
 	float fXPivot;
 	float fYPivot;

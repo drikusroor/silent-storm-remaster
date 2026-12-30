@@ -31,6 +31,8 @@ py -3 prepare_hd.py --game-dir .
 
 On Linux and macOS, use `python3 prepare_hd.py --game-dir .`. The script finds the latest stable HD release, downloads every volume, verifies the checksums, and installs `res-hd`. Use **HD Textures** in the game's graphics settings to switch texture sets.
 
+HD v0.3 fixes textures on steps, masonry and plants. Engine v0.7.1 displays the updated textures. Surface relief, wheel ruts, extra grass and canopy lighting require a desktop build with HD v0.3 support. These effects follow the **HD Textures** setting and are disabled on Android.
+
 ## Updates and saves
 
 Close the game and extract the new engine archive over the installed files, including `network-version.txt`. Run the installer again to update the HD pack.

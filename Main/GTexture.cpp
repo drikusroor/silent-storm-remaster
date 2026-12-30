@@ -11,6 +11,7 @@
 #include "..\MiscDll\Commands.h"
 #include "..\DBFormat\DataFormat.h"
 #include "SWTexture.h"
+#include "Relief.h"
 #include "..\Misc\HPTimer.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -49,11 +50,13 @@ void LoadTextureData( NGfx::CTexture *pTexture, int _nX, int _nY, int _nSizeX, i
 	int nLevels = Min( _nLevels, pTexBuffer->GetNumMipLevels() );
 	for ( int nLevel = 0; nLevel < nLevels; ++nLevel )
 	{
-		NGfx::CTextureLock<TPixel> lock( pTexture, nLevel, NGfx::INPLACE );
 		int nX = (_nX >> nLevel) / TPixel::XSize;
 		int nY = (_nY >> nLevel) / TPixel::YSize;
 		int nSizeX = (_nSizeX >> nLevel) / TPixel::XSize;
 		int nSizeY = (_nSizeY >> nLevel) / TPixel::YSize;
+		// A narrow sprite can run out of texels before the shared atlas does.
+		if ( !nSizeX || !nSizeY ) break;
+		NGfx::CTextureLock<TPixel> lock( pTexture, nLevel, NGfx::INPLACE );
 		ASSERT( lock.GetXSize() >= nX + nSizeX );
 		ASSERT( lock.GetYSize() >= nY + nSizeY );
 		for ( int y = nY; y < nY + nSizeY; ++y )
@@ -209,7 +212,12 @@ void CFileTexture::Recalc()
 			CreateChecker();
 		}
 		else
-			NGfx::ReleaseCpuCopy( pValue );
+		{
+			S2Relief::Map map;
+			if ( eUsage == NGfx::REGULAR && file.LoadRelief( map, hdr.nSizeX, hdr.nSizeY ) )
+				NGfx::SetRelief( pValue, map );
+			NGfx::ReleaseCpuCopy( pValue, eUsage == NGfx::REGULAR && file.IsFromHD() );
+		}
 	}
 	else
 	{

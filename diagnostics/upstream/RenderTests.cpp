@@ -14,11 +14,16 @@
 #include "../../DBFormat/DataTerrain.h"
 #include "../../Misc/RandomGen.h"
 #include "../../Main/BgfxBackend.h"
+#include "../../Main/Relief.h"
+#include "../../Main/GrassDetail.h"
+#include "../../Main/CrownNormals.h"
+#include "../../Main/GParticleInfo.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 
 namespace UpstreamTests
 {
@@ -215,6 +220,138 @@ static void NativeRasterGuardPlane(int mode)
 
 S2_TEST(UpstreamTerrainSpotTieOrder, Database()) { TerrainSpotTieOrder(t.Database()); }
 S2_TEST(BgfxDepthStencilFallback) { DepthStencilFallback(); }
+S2_TEST(CrownNormalBindings, Database())
+{
+    CFileStream database;
+    database.OpenRead(t.Database());
+    NDatabase::Serialize(database, CStructureSaver::READ);
+    auto* whole = NDb::GetParticleInstance(965);
+    auto* damaged = NDb::GetParticleInstance(393);
+    auto* bush = NDb::GetParticleInstance(133);
+    Require(IsValid(whole) && IsValid(damaged) && IsValid(bush), "crown fixtures missing");
+    for (int i=0; i<4; ++i)
+        Require(whole->pTextures[i] == damaged->pTextures[i] && !whole->crownBumpIDs[i] &&
+            damaged->crownBumpIDs[i] == 699, "damaged crown slot lost its authored normal");
+    Require(bush->crownBumpIDs[0] == 699 && bush->crownBumpIDs[1] == 699 && !bush->crownBumpIDs[2],
+        "partially populated bush slots must preserve the gaps");
+}
+S2_TEST(CrownNormalReviewedSprites, Database())
+{
+    CFileStream database;
+    database.OpenRead(t.Database());
+    NDatabase::Serialize(database, CStructureSaver::READ);
+    const auto check = [](int id, int expectedMask) {
+        auto* instance = NDb::GetParticleInstance(id);
+        Require(IsValid(instance), "reviewed crown record missing");
+        int mask = 0;
+        for (int slot = 0; slot < 4; ++slot) {
+            const int normal = S2Crown::InheritedNormal(*instance, slot);
+            Require(normal == 0 || normal == 699, "unreviewed map inherited");
+            if (normal) mask |= 1 << slot;
+        }
+        Require(mask == expectedMask, "inherited normals must follow reviewed diffuse IDs");
+    };
+    check(965, 15);
+    check(1538, 15);
+    check(36, 3);    // 6130, 6131, 6132, 6133
+    check(975, 5);   // 6130, 6132, 6131, 6133
+    check(976, 12);  // 6133, 6132, 6131, 6130
+    check(977, 5);
+    for (int id = 1531; id <= 1534; ++id) check(id, 7);
+    check(4246, 15);
+    for (int id : {74, 133, 1535, 3041, 3045, 3049, 3051, 4066}) check(id, 0);
+}
+S2_TEST(GrassDetailReviewedCells)
+{
+    Require(S2Grass::ShootLimit(1906, 4) == 3 && S2Grass::ShootLimit(1978, 2) == 3,
+        "reviewed grass grid lost its detail");
+    Require(S2Grass::ShootLimit(2599, 4) == 1 && S2Grass::ShootLimit(2599, 6) == 0,
+        "flower companions require a complete cell");
+    Require(!S2Grass::ShootLimit(1906, 2) && !S2Grass::ShootLimit(1978, 4) &&
+        !S2Grass::ShootLimit(1973, 2) && !S2Grass::ShootLimit(1728, 8) &&
+        !S2Grass::ShootLimit(9999, 4), "unreviewed grid received extra sprites");
+}
+S2_TEST(GrassDetailZoomAndSeed)
+{
+    const auto rng = GlobalGameRandom();
+    Require(S2Grass::Sheet(1906) && S2Grass::Sheet(1978) && S2Grass::Sheet(2599) &&
+            !S2Grass::Sheet(1973) && !S2Grass::Sheet(1728), "unreviewed sheet used as grass");
+    for (unsigned i=0; i<90; ++i) {
+        float order = S2Grass::Unit(i);
+        Require(order>=0 && order<1 && S2Grass::Unit(i)==order, "unstable grass order");
+        float prev = 0;
+        for (int j=0; j<300; ++j) {
+            float value = S2Grass::Fade(j*.001f,order);
+            Require(value>=prev && value-prev<0.020f && value<=1, "grass popped during zoom");
+            prev = value;
+        }
+        Require(prev==1 && S2Grass::Fade(.04f,order)==0, "near or far grass coverage");
+    }
+    auto before=rng, after=GlobalGameRandom();
+    Require(before.Get()==after.Get(), "visual density advanced the game generator");
+}
+S2_TEST(GrassProjection)
+{
+    struct Output : NGScene::IParticleOutput {
+        NGScene::SParticleOrientationInfo view{};
+        const NGScene::SParticleOrientationInfo& GetOrientationInfo() const override { return view; }
+        void AddParticle(const CVec3*,DWORD,const NGScene::STransparentTexturePlace&,float) override {}
+    } output;
+    output.projectionY = 1;
+    output.view.vDepth = CVec3(0,0,-1);
+    Require(output.ProjectedScale(CVec3(0,0,8))==0.125f && output.ProjectedScale(CVec3(0,0,-1))==0.f,
+        "perspective detail must fade by homogeneous depth");
+    output.projectionY = 0.25f;
+    output.projectionW = 1;
+    output.view.vDepth = CVec3(0,0,0);
+    Require(output.ProjectedScale(CVec3(1,2,3))==0.25f, "parallel view must use orthographic scale");
+}
+S2_TEST(ReliefHeaderAndAliases, Spec().UserProfile())
+{
+    Require(S2Relief::DiffuseID(6411) == 6411 && S2Relief::DiffuseID(6411 | 0x01000000) == 6411,
+        "uncompressed and DXT keys need the same height map");
+    // 2x4, 1x2 and 1x1 at depth 1/32. The GPU expects the thin tail, too.
+    unsigned char data[] = {'S','2','H','1',2,0,4,0,0,0,0,0x3d, 0,1,2,3,4,5,6,7, 2,6,4, 9};
+    S2Relief::Map map;
+    const char* profile = std::getenv("S2_USER_DATA_DIR");
+    Require(profile && *profile, "height test needs an isolated profile");
+    const auto path = std::filesystem::path(profile) / "input.s2h";
+    std::filesystem::create_directories(path.parent_path());
+    auto read = [&](size_t bytes, unsigned width) {
+        FILE* file = std::fopen(path.string().c_str(), "w+b");
+        Require(file != nullptr, "could not create height test input");
+        const auto written = std::fwrite(data,1,bytes,file);
+        std::rewind(file);
+        const bool ok = map.Read(file,width,4);
+        std::fclose(file);
+        std::filesystem::remove(path);
+        Require(written == bytes, "could not write height test input");
+        return ok;
+    };
+    Require(read(23,2) && map.pixels.size()==11 && map.pixels.back()==4 && map.depth==0.03125f,
+        "valid non-square height map rejected");
+    Require(!read(22,2) && map.pixels.empty() && map.depth==0, "truncated height kept stale data");
+    Require(!read(24,2) && !read(23,4), "height payload or diffuse dimensions not checked");
+    data[2]='R';
+    Require(read(23,2) && map.tracks, "wheel track lost directional slope lighting");
+    data[2]='X';
+    Require(!read(23,2) && !map.tracks, "bad height tag retained track state");
+    data[2]='H';
+    data[11] = 0xff;
+    Require(!read(23,2), "invalid height amplitude accepted");
+}
+S2_TEST(ReliefTerrainMipChain)
+{
+    S2Relief::Map patch;
+    patch.pixels = {0,0,128,128, 0,0,128,128, 128,128,255,255, 128,128,255,255};
+    patch.FinishTerrain(4);
+    Require(patch.pixels.size() == 21 && patch.pixels[16] == 0 && patch.pixels[17] == 128 &&
+        patch.pixels[18] == 128 && patch.pixels[19] == 255 && patch.pixels[20] == 128,
+        "terrain mip generation changed layer order or neutral height");
+    patch.pixels.assign(16,128);
+    patch.FinishTerrain(4);
+    Require(patch.pixels.empty(), "fully covered terrain allocated a relief texture");
+}
 S2_TEST(UpstreamPackedParticleColor) { PackedParticleColor(); }
 S2_TEST(UpstreamFixedRasterEdgeReciprocal) { FixedRasterEdgeReciprocal(); }
 S2_TEST_CASES(NativeRasterGuardPlane, 0, 19, Spec().Timeout(60)) { NativeRasterGuardPlane(t.Case()); }

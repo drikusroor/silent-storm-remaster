@@ -92,7 +92,38 @@ VARYING = ('struct Varying { float4 position : SV_POSITION; '
            ' '.join(f'float4 tex{k} : TEXCOORD{k};' for k in range(6)) + ' };\n')
 
 
-def translate(tokens, cube_mask=0):
+# Only geometry passes with unprojected material UVs. Values are the diffuse
+# sampler followed by the normal sampler (if any). Never offset lightmaps,
+# normalization cubes, shadow buffers, decal coverage or render registers.
+RELIEF = {
+    'psTextureColor': (0,), 'psTextureCopyAlpha': (0,),
+    'psDiffuseTexture4': (0,), 'psDiffuseTexture4CopyAlpha': (0,),
+    'psLMPDTexture': (1,), 'psLMPDTextureCopyAlpha': (1,),
+    'psPerPixelDiffuseTex4': (0,), 'psPerPixelFullTex4': (0,),
+    'psFastFullBump4': (1, 0), 'psDynLMPerPixelTex4': (0,),
+    'psDynLMPreciseBumpTex4': (2, 1), 'psFastBump4': (1, 0),
+    'psPreciseBump4': (2, 1), 'psPTextureTexture': (1,),
+    'psDiffuseProjTextureTex4': (1,), 'psDiffuseProjTextureTex16': (1,),
+    'psPrecisePointBumpTex': (3, 2), 'psPrecisePointBumpTex16': (3, 2),
+}
+RELIEF_VERTICES = {
+    'vsTexture', 'vsConstLightTexture', 'vsLMPDTexture', 'vsDynLMPDTexture',
+    'vsDirectionalLightTexture', 'vsDirectionalLightTexturePP',
+    'vsDirectionalAmbientLightTexture', 'vsFastDirBumpLight', 'vsPreciseDirBumpLightTex',
+    'vsPointLightTex', 'vsPrecisePointBumpTex', 'vsRegisterMapTex', 'vsPerPixelFullTex',
+    'vsFastFullBumpLight', 'vsDynLMPerPixelTex', 'vsDynLMPreciseBumpTex',
+}
+# In combined lighting passes attenuate only the directional light register.
+# The two pure sun passes have no such register, so modulate their diffuse.
+RELIEF_SUN = {'psPerPixelFullTex4': 3, 'psFastFullBump4': 3, 'psFastBump4': 1,
+              'psPreciseBump4': 2, 'psDynLMPerPixelTex4': 2, 'psDynLMPreciseBumpTex4': 3}
+
+
+CROWN_SHADERS = {'vsTransparentMap', 'vsFoggedLitParticle',
+                 'psTransparentTexTex4AlphaFirst', 'psFoggedLitParticle'}
+
+
+def translate(tokens, cube_mask=0, relief=(), relief_source='', sun_stage=None, crowns=False):
     vertex = tokens[0] >> 16 == 0xfffe
     instructions = decode(tokens)
     samplers = set()
@@ -158,6 +189,20 @@ def translate(tokens, cube_mask=0):
             else:
                 coord = src[0] if src else f'(i.tex{stage}/lerp(1.0,i.tex{stage}.w,u_projectionFlags[{stage//4}].{"xyzw"[stage%4]}))'
             expr = f's{stage}Texture.Sample(s{stage}Sampler,({coord}).{"xyz" if cube else "xy"})'
+            if crowns and stage == 0:
+                # The normal lives in its own region of the existing atlas.
+                # Preserve the original alpha, lightmap and fog arithmetic.
+                expr = f'({expr} * float4(crownGain.xxx, 1.0))'
+            if stage in relief:
+                if op != 'texld' or cube:
+                    raise ValueError('Relief requires ordinary 2D sampling')
+                sample = f's{stage}Texture.SampleGrad(s{stage}Sampler,hit.xy,uvDx,uvDy)'
+                if stage == relief[0]:
+                    expr = f'float4({sample}.rgb, {expr}.a)'
+                else:
+                    expr = sample
+            if stage == sun_stage:
+                expr = f'({expr} * float4(hit.zzz,1.0))'
         else:
             raise ValueError(f'Unsupported operation {op}')
         shift = (dst >> 24) & 15
@@ -179,6 +224,8 @@ def translate(tokens, cube_mask=0):
     count = 96 if vertex else 8
     prefix = f'uniform float4 {uniform}[{count}];\n' + VARYING
     if vertex:
+        if relief_source and any('o.tex5' in statement for statement in code):
+            raise ValueError('Relief needs a free tex5 varying')
         # SPIR-V reflection maps these exact names to bgfx vertex attributes.
         # Struct inputs become "i.position" and lose the bgfx attribute mapping.
         prefix += ('uniform float4 u_rasterOffset;\n'
@@ -189,13 +236,50 @@ def translate(tokens, cube_mask=0):
                    'float4 v0=float4(a_position,1), v1=a_normal, v2=a_color0, '
                    'v3=float4(a_texcoord0,0,1), v6=float4(a_texcoord1,0,1), '
                    'v4=a_tangent, v5=a_bitangent;\n')
+        if crowns:
+            # SGeomVecFull::texV (v5) is zero on all ordinary particles.
+            # 11 bits per atlas UV and five per signed light component.
+            prefix += '''
+    float4 packedCrown = floor(v5 * 255.0 + 0.5);
+    float2 high = floor(packedCrown.ba / 32.0);
+    float2 light = packedCrown.ba - high * 32.0;
+    o.tex5.xy = (packedCrown.rg * 8.0 + high) / 2048.0;
+    o.tex5.zw = light.x > 0.0 ? (light - 16.0) / 15.0 : float2(0,0);
+'''
+        if relief_source:
+            prefix += 'o.tex5 = v0;\n'
     else:
         prefix += 'uniform float4 u_alphaTest;\nuniform float4 u_projectionFlags[2];\n'
         for stage in sorted(samplers):
             kind = 'TextureCube' if cube_mask & (1 << stage) else 'Texture2D'
             prefix += (f'{kind}<float4> s{stage}Texture : register(t{stage});\n'
                        f'SamplerState s{stage}Sampler : register(s{stage});\n')
+        prefix += relief_source
         prefix += 'float4 main(Varying i) : SV_TARGET { float4 v0=saturate(i.color0),v1=saturate(i.color1);\n'
+        if crowns:
+            prefix += '''
+    float crownGain = 1.0;
+    float2 crownDx = ddx(i.tex5.xy), crownDy = ddy(i.tex5.xy);
+    if (dot(i.tex5.zw, i.tex5.zw) > 0.0) {
+        // The normal stays at 64px even with HD colour sprites. Match the
+        // four-texel inset in CrownMap and fade normal detail by LOD 3.
+        uint atlasWidth, atlasHeight;
+        s0Texture.GetDimensions(atlasWidth, atlasHeight);
+        crownDx *= float2(atlasWidth, atlasHeight);
+        crownDy *= float2(atlasWidth, atlasHeight);
+        float footprint = max(dot(crownDx, crownDx), dot(crownDy, crownDy));
+        float lod = 0.5 * log2(max(footprint, 1.0));
+        float2 n = s0Texture.SampleLevel(s0Sampler, i.tex5.xy, min(lod, 3.0)).rg;
+        // Mean tangent XY of Nival's 64x64 B_UK_Tree_00 (#699).
+        n = (n * 255.0 - 119.6) / 127.0;
+        crownGain = 1.0 + clamp(1.65 * dot(n, i.tex5.zw), -0.32, 0.32) * saturate(3.0 - lod);
+    }
+'''
+        if relief:
+            if not set(relief) <= samplers:
+                raise ValueError('Missing relief material sampler')
+            prefix += (f'float2 uv = i.tex{relief[0]}.xy, uvDx = ddx(uv), uvDy = ddy(uv);\n'
+                       'float3 hit = parallax(i.tex5.xyz,uv,uvDx,uvDy);\n')
         prefix += ''.join(f'float4 t{k}=i.tex{k};\n' for k in range(6))
     prefix += f'float4 c[{count}];\n' + ''.join(f'c[{k}]={uniform}[{k}];\n' for k in range(count))
     prefix += ''.join(f'float4 r{k}=0;\n' for k in range(12))
@@ -224,19 +308,35 @@ def compile_all(args):
     out.parent.mkdir(parents=True, exist_ok=True)
     (out.parent / 'varying.def.sc').write_text('')
     jobs = []
+    relief_source = '' if args.platform == 'android' else (Path(args.source).parent / 'Relief.hlsl').read_text()
+    relief_stages, relief_vertices, relief_sun = {}, [], []
+    offset = 256
     for name, number, tokens in corpus(Path(args.source)):
         _, samplers = translate(tokens)
         masks = [sum(1 << s for s in selected)
                  for count in range(len(samplers) + 1)
                  for selected in itertools.combinations(sorted(samplers), count)]
         for mask in masks:
-            hlsl, _ = translate(tokens, mask)
+            crowns = args.platform != 'android' and name in CROWN_SHADERS and not mask
+            hlsl, _ = translate(tokens, mask, crowns=crowns)
             if name == 'psShadowTestSmoothed' and mask == 0:
                 # Explicit bgfx quality extension; retain the token translation
                 # as a runtime reference path, never as an unsupported fallback.
                 hlsl = hlsl.replace('float4 main(Varying i)', 'float4 legacyShadow(Varying i)')
                 hlsl += (Path(args.source).parent / 'DirectionalShadowPcf.hlsl').read_text()
             jobs.append((name, number, mask, hlsl, name.startswith('vs')))
+            if relief_source and (name in RELIEF or name in RELIEF_VERTICES):
+                stages = RELIEF.get(name, ())
+                if any(mask & (1 << s) for s in stages):
+                    continue
+                hlsl, _ = translate(tokens, mask, stages, relief_source, RELIEF_SUN.get(name))
+                jobs.append((name + 'Relief', number + offset, mask, hlsl, not stages))
+                if not stages:
+                    relief_vertices.append(number)
+                else:
+                    relief_stages[number] = stages[0]
+                    if name in RELIEF_SUN and not mask:
+                        relief_sun.append(number)
     # Present from a linear BGRA render target; apply the configured game gamma.
     present_vs = (VARYING + 'Varying main(float3 a_position:POSITION,float2 a_texcoord0:TEXCOORD0) {'
                   ' Varying o=(Varying)0;o.position=float4(a_position,1);o.tex0=float4(a_texcoord0,0,1);return o;}')
@@ -298,7 +398,14 @@ float4 main(Varying i):SV_TARGET {
     lines.append('static const Binary all[] = {')
     for name, number, mask, vertex, data in compiled:
         lines.append(f'{{{number},{mask},{str(vertex).lower()},{name},{len(data)}}},')
-    lines += ['};', '}']
+    lines += ['};', f'constexpr int reliefOffset = {offset};',
+              'inline int ReliefStage(int vs, int ps) { switch(vs) {']
+    if relief_vertices:
+        lines += [''.join(f'case {v}: ' for v in relief_vertices) + 'break;']
+    lines += ['default: return -1; } switch(ps) {']
+    lines += [f'case {ps}: return {stage};' for ps, stage in relief_stages.items()]
+    lines += ['default: return -1; } }', 'inline bool ReliefSun(int ps) { return ' +
+              (' || '.join(f'ps=={p}' for p in relief_sun) or 'false') + '; }', '}']
     out.write_text('\n'.join(lines))
     print(f'Compiled {len(compiled)} bgfx shader variants from actual game tokens')
 

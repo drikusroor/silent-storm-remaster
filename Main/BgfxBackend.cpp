@@ -5,6 +5,7 @@
 #undef for
 #include "IndexBounds.h"
 #include "BgfxBackend.h"
+#include "Relief.h"
 #include "GfxShaders.h"
 #include "GfxShadersDescr.h"
 #include "GameShaders.h"
@@ -155,6 +156,9 @@ struct BgfxTextureStorage {
   D3DFORMAT format;
   bool cube, system, target;
   bgfx::TextureHandle handle = BGFX_INVALID_HANDLE;
+  bgfx::TextureHandle relief = BGFX_INVALID_HANDLE;
+  float reliefDepth = 0;
+  bool reliefTracks = false;
   std::vector<std::vector<unsigned char>> pixels;
   // Set once the GPU holds the only copy; later locks write to a scratch buffer that is discarded.
   bool copyReleased = false;
@@ -181,13 +185,40 @@ struct BgfxTextureStorage {
   }
   ~BgfxTextureStorage() {
     textureCopyBytes -= HeldBytes();
+    if (epoch == activeEpoch && bgfx::isValid(relief)) bgfx::destroy(relief);
     if (epoch == activeEpoch && bgfx::isValid(handle)) bgfx::destroy(handle);
   }
   uint64_t HeldBytes() const { uint64_t bytes = 0; for (const auto& level : pixels) bytes += level.size(); return bytes; }
-  // Drops the CPU copy of a texture whose contents are final; the GPU texture is unaffected.
-  void ReleaseCopy() {
+  // Rectangular MMPs stop when the shorter axis reaches one texel. bgfx
+  // exposes all levels down to 1x1, so a minified ladder or wire can
+  // otherwise sample uninitialized alpha. Average stored BGRA channels
+  // along the remaining axis, without changing any authored mip.
+  void CompleteRectangularMips() {
+    if (cube || format != D3DFMT_A8R8G8B8 || levels <= 1 || width == height ||
+        (width & (width-1)) || (height & (height-1))) return;
+    const unsigned last = levels-1;
+    if (std::min(Width(last),Height(last)) != 1 || pixels.back().empty()) return;
+    unsigned length = std::max(Width(last),Height(last));
+    if (length == 1) return;
+    // The last upload already owns its bgfx copy. Reuse the CPU buffer
+    // in place immediately before ReleaseCopy frees it.
+    auto& line = pixels.back();
+    for (unsigned level=levels; length>1; ++level) {
+      length /= 2;
+      for (unsigned i=0; i<length; ++i)
+        for (unsigned c=0; c<4; ++c)
+          line[4*i+c] = (line[8*i+c]+line[8*i+4+c]+1)/2;
+      const unsigned bytes = 4*length;
+      bgfx::updateTexture2D(handle,0,level,0,0,Width(level),Height(level),bgfx::copy(line.data(),bytes));
+      frameLoad.uploadBytes += bytes;
+      splitUploadBytes += bytes;
+    }
+    if (splitDevice) splitDevice->SplitFrameIfOverBudget();
+  }
+  void ReleaseCopy(bool completeHDMips) {
     // Render targets and shared atlases keep their copies: other code writes them later.
     if (system || target || copyReleased || !bgfx::isValid(handle)) return;
+    if (completeHDMips) CompleteRectangularMips();
     const uint64_t bytes = HeldBytes();
     textureCopyBytes -= bytes; releasedCopyBytes += bytes;
     for (auto& level : pixels) std::vector<unsigned char>().swap(level);
@@ -244,7 +275,30 @@ HRESULT BgfxSurface::UnlockRect() {
   if (!readOnly) storage->Upload(level,face,lockedRect);
   return S_OK;
 }
-void BgfxTexture::ReleaseCopy() { storage->ReleaseCopy(); }
+void BgfxTexture::ReleaseCopy(bool completeHDMips) { storage->ReleaseCopy(completeHDMips); }
+void BgfxTexture::SetRelief(const S2Relief::Map& map) {
+  auto& s = *storage;
+  if (!S2Relief::Quality() || s.epoch != activeEpoch || s.cube || s.system || s.target) return;
+  if (bgfx::isValid(s.relief)) {
+    if (drawBarrier) drawBarrier();
+    bgfx::destroy(s.relief);
+    s.relief = BGFX_INVALID_HANDLE;
+  }
+  if (map.pixels.empty() || map.pixels.size() != S2Relief::MipBytes(s.width,s.height) ||
+      !bgfx::isTextureValid(0,false,1,bgfx::TextureFormat::R8,0)) return;
+  // Each visible region can keep dozens of terrain composites alive. The
+  // filtered 512px field retains their broad slopes, colour stays full-size.
+  unsigned w = s.width, h = s.height, skip = 0;
+  while (map.terrainPatch && w > 512 && w == h) {
+    skip += w*h;
+    w /= 2;
+    h /= 2;
+  }
+  s.relief = bgfx::createTexture2D(w,h,true,1,bgfx::TextureFormat::R8,0,
+                                  bgfx::copy(map.pixels.data()+skip,uint32_t(map.pixels.size()-skip)));
+  s.reliefDepth = map.depth;
+  s.reliefTracks = map.tracks;
+}
 std::atomic<uint32_t> transientVbUsed{0},transientIbUsed{0},transientVbPeak{0},transientIbPeak{0},transientVbLimit{0},transientIbLimit{0};
 std::atomic<uint64_t> transientDraws{0};
 BgfxFrameLoadStats FrameLoadStats() {
@@ -253,6 +307,10 @@ BgfxFrameLoadStats FrameLoadStats() {
 }
 BgfxTransientStats TransientStats() { return {transientVbUsed.load(),transientIbUsed.load(),transientVbPeak.load(),transientIbPeak.load(),transientVbLimit.load(),transientIbLimit.load(),transientDraws.load()}; }
 BgfxTextureCopyStats TextureCopyStats() { return {textureCopyBytes.load(), releasedCopyBytes.load(), releasedCopyLocks.load()}; }
+BgfxTexturePool TexturePool() {
+  const auto* stats = bgfx::getStats();
+  return stats ? BgfxTexturePool{stats->numTextures, bgfx::getCaps()->limits.maxTextures} : BgfxTexturePool{};
+}
 HRESULT BgfxSurface::GetDesc(D3DSURFACE_DESC* out) {
   if (!out) return E_INVALIDARG;
   *out = {}; out->Width=storage->Width(level);out->Height=storage->Height(level);out->Format=storage->format;return S_OK;
@@ -597,6 +655,7 @@ struct BgfxDevice::Impl {
   bgfx::UniformHandle uVertex=BGFX_INVALID_HANDLE,uPixel=BGFX_INVALID_HANDLE,uAlpha=BGFX_INVALID_HANDLE;
   bgfx::UniformHandle uProjection=BGFX_INVALID_HANDLE,uPresent=BGFX_INVALID_HANDLE;
   bgfx::UniformHandle uRaster=BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle uRelief=BGFX_INVALID_HANDLE;
   bgfx::UniformHandle samplers[8];
   bgfx::ProgramHandle presentProgram=BGFX_INVALID_HANDLE;
   Impl() {
@@ -626,14 +685,23 @@ struct BgfxDevice::Impl {
     }
     throw std::runtime_error("Missing compiled game shader variant");
   }
+  int ReliefStage() const {
+    if (!S2Relief::Quality() || !vertexShader || !pixelShader) return -1;
+    int stage = S2GameShaders::ReliefStage(vertexShader->id,pixelShader->id);
+    if (stage < 0 || !textures[stage] || !bgfx::isValid(textures[stage]->storage->relief)) return -1;
+    return NGlobal::GetVar("gfx_relief",S2Relief::Quality()).GetInt() > 0 ? stage : -1;
+  }
   bgfx::ProgramHandle Program() {
     if(!vertexShader || !pixelShader) throw std::runtime_error("Draw without game shaders");
     unsigned mask=0;
     for(unsigned i=0;i<8;++i) if(textures[i] && textures[i]->storage->cube) mask|=1u<<i;
-    uint64_t key=(uint64_t(vertexShader->id)<<32)|(unsigned(pixelShader->id)<<8)|mask;
+    const unsigned offset = ReliefStage() >= 0 ? S2GameShaders::reliefOffset : 0;
+    uint64_t key=(uint64_t(vertexShader->id+offset)<<32)|((pixelShader->id+offset)<<8)|mask;
     auto found=programs.find(key);if(found!=programs.end()) return found->second;
-    auto handle=bgfx::createProgram(Shader(vertexShader->id,true),Shader(pixelShader->id,false,mask),false);
+    auto handle=bgfx::createProgram(Shader(vertexShader->id+offset,true),Shader(pixelShader->id+offset,false,mask),false);
     if(!bgfx::isValid(handle)) throw std::runtime_error("bgfx game shader link failed");
+    if (offset && std::getenv("S2_RELIEF_TRACE"))
+      std::fprintf(stderr,"Relief vs=%d ps=%d stage=%d\n",vertexShader->id,pixelShader->id,ReliefStage());
     programs[key]=handle;return handle;
   }
   bgfx::FrameBufferHandle Frame(BgfxSurface* c,BgfxSurface* d=nullptr) {
@@ -766,6 +834,18 @@ struct BgfxDevice::Impl {
       if(sampler[i][D3DSAMP_MIPFILTER]==D3DTEXF_POINT)flags|=BGFX_SAMPLER_MIP_POINT;
       bgfx::setTexture(i,samplers[i],textures[i]->storage->handle,flags);
     }
+    const int stage = ReliefStage();
+    if (stage >= 0) {
+      const auto& base = *textures[stage]->storage;
+      const bool clamp = sampler[stage][D3DSAMP_ADDRESSU] == D3DTADDRESS_CLAMP;
+      const bool tracks = base.reliefTracks && S2GameShaders::ReliefSun(pixelShader->id);
+      float params[3][4] = {{},{},{base.reliefDepth,float(clamp),float(tracks),0}};
+      std::memcpy(params[0],vertexConstants[9],sizeof(params[0]));
+      std::memcpy(params[1],vertexConstants[15],sizeof(params[1]));
+      bgfx::setTexture(7,samplers[7],base.relief,clamp ? BGFX_SAMPLER_U_CLAMP|BGFX_SAMPLER_V_CLAMP : 0);
+      bgfx::setUniform(uRelief,params,3);
+      frameLoad.uniformBytes+=sizeof(params);splitUniformBytes+=sizeof(params);
+    }
     uint64_t state=0;DWORD write=states[D3DRS_COLORWRITEENABLE];
     if(write&1)state|=BGFX_STATE_WRITE_R;if(write&2)state|=BGFX_STATE_WRITE_G;
     if(write&4)state|=BGFX_STATE_WRITE_B;if(write&8)state|=BGFX_STATE_WRITE_A;
@@ -859,6 +939,7 @@ bool BgfxDevice::Init(HWND window,unsigned w,unsigned h) {
     impl->uProjection=bgfx::createUniform("u_projectionFlags",bgfx::UniformType::Vec4,2);
     impl->uPresent=bgfx::createUniform("u_present",bgfx::UniformType::Vec4);
     impl->uRaster=bgfx::createUniform("u_rasterOffset",bgfx::UniformType::Vec4);
+    if (S2Relief::Quality()) impl->uRelief=bgfx::createUniform("u_relief",bgfx::UniformType::Vec4,3);
     for(unsigned i=0;i<8;++i) {char name[16];std::snprintf(name,sizeof(name),"s%u",i);impl->samplers[i]=bgfx::createUniform(name,bgfx::UniformType::Sampler);}
     impl->presentProgram=bgfx::createProgram(impl->Shader(0,true),impl->Shader(0,false),false);
     if(!bgfx::isValid(impl->presentProgram))throw std::runtime_error("Cannot link presentation shaders");
@@ -885,7 +966,7 @@ BgfxDevice::~BgfxDevice() {
   for(auto p:impl->programs)bgfx::destroy(p.second);
   if(bgfx::isValid(impl->presentProgram))bgfx::destroy(impl->presentProgram);
   for(auto s:impl->shaders)bgfx::destroy(s.second);
-  for(auto uniform:{impl->uVertex,impl->uPixel,impl->uAlpha,impl->uProjection,impl->uPresent,impl->uRaster})if(bgfx::isValid(uniform))bgfx::destroy(uniform);
+  for(auto uniform:{impl->uVertex,impl->uPixel,impl->uAlpha,impl->uProjection,impl->uPresent,impl->uRaster,impl->uRelief})if(bgfx::isValid(uniform))bgfx::destroy(uniform);
   for(auto s:impl->samplers)if(bgfx::isValid(s))bgfx::destroy(s);
   drawBarrier=nullptr;bgfx::shutdown();activeEpoch=0;
 }

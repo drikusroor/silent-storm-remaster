@@ -1260,16 +1260,16 @@ static CTextureCache textureCache, transparentCache;
 static void EnsureTransparentTextureCache()
 {
 	// Crowns, grass sheets and other sprites share one texture in the renderer.
-	// HD sheets need room to coexist. Android uses the original cache size
-	// when there is no HD pack.
-	bool useHDCache=NGScene::HDTexturesEnabled();
-#if defined(__ANDROID__)
-	useHDCache=useHDCache && NGScene::HasHDTextureDirectory();
-#endif
+	// Reserve the larger atlas only for an installed, enabled HD pack.
+	const bool useHDCache=NGScene::HDDetailAvailable();
 	const int size=useHDCache?4096:1024;
+	// bgfx allocates the full mip chain and can sample any level in the
+	// shadow pass. Keep every authored HD sprite mip, down to one texel.
+	// LoadTextureData stops at the smaller of the sprite and file limits.
+	const int levels=useHDCache ? GetMSB(size)+1 : 4;
 	CTB* existing=transparentCache.GetTB();
 	if(!IsValid(existing) || existing->GetXSize()!=size)
-		transparentCache.Init(new CTB(size,size,4,PixelID2D3DFormat(SPixel8888::ID),REGULAR));
+		transparentCache.Init(new CTB(size,size,levels,PixelID2D3DFormat(SPixel8888::ID),REGULAR));
 }
 typedef unordered_map<SGeometryType, CObj<CGeometryBuffer>,SGeometryTypeHash > CGeometryCacheHash;
 static CGeometryCacheHash geometries;
@@ -1558,18 +1558,24 @@ CTexture* MakeRenderTarget( int nXSize, int nYSize, int nPixelID )
 	return pRes;// pRes->Touch(); AddLostable( pRes );
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-void ReleaseCpuCopy( CTexture *pTexture )
+void ReleaseCpuCopy( CTexture *pTexture, bool completeHDMips )
 {
 	if ( !pTexture || !pTexture->pTB || !pTexture->pTB->obj )
 		return;
 	const CTRect<int> &region = pTexture->region;
 	if ( region.x1 == 0 && region.y1 == 0 && region.x2 == pTexture->pTB->GetXSize() && region.y2 == pTexture->pTB->GetYSize() )
-		pTexture->pTB->obj->ReleaseCopy();
+		pTexture->pTB->obj->ReleaseCopy( completeHDMips );
 }
 void ReleaseCpuCopy( CCubeTexture *pTexture )
 {
 	if ( pTexture && pTexture->GetTB() && pTexture->GetTB()->obj )
 		pTexture->GetTB()->obj->ReleaseCopy();
+}
+void SetRelief( CTexture *pTexture, const S2Relief::Map &map )
+{
+	if ( pTexture && pTexture->pTB && pTexture->pTB->obj &&
+		pTexture->GetXSize() == pTexture->pTB->GetXSize() && pTexture->GetYSize() == pTexture->pTB->GetYSize() )
+		pTexture->pTB->obj->SetRelief( map );
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 CCubeTexture* MakeCubeTexture( int nSize, int nMipLevels, int nPixelID, ETextureUsage eUsage )

@@ -110,6 +110,11 @@ struct STextureIterator
 		result.fDV = S2TerrainFilter::BilinearSlope( p00.fDV, p10.fDV, p01.fDV, p11.fDV, u, v );
 		return result;
 	}
+	static unsigned char Blend( unsigned char a, unsigned char b, unsigned char c, unsigned char d,
+		unsigned u, unsigned v )
+	{
+		return (unsigned char)(S2TerrainFilter::BilinearSlope(a,b,c,d,u,v) + 0.5f);
+	}
 	__forceinline T Fetch()
 	{
 		const T r = Sample( pMip );
@@ -132,7 +137,49 @@ class CTrueColorRender;
 class CTrueColorRender: public CSomeRender<CTrueColorRender, NGfx::SPixel8888>
 {
 public:
+	S2Relief::Map relief;
 private:
+	// Reuse the colour iterator's fixed-point mapping, rotation and selected mip.
+	// A covered layer without relief paints the neutral plane over lower layers.
+	void ReliefSpan( int y, int left, int right, STextureIterator<NGfx::SPixel8888> tex,
+		STextureIterator<NGfx::SPixel8888> *mask = nullptr )
+	{
+		const auto &source = pTexture->relief;
+		if ( source.pixels.empty() && relief.pixels.empty() ) return;
+		const int size = res.GetXSize();
+		// Only the square power-of-two terrain targets have this mip layout.
+		if ( size <= 0 || size != res.GetYSize() || (size & (size-1)) ) return;
+		if ( relief.pixels.empty() )
+		{
+			relief.depth = 0.04f; // Common range for all layers in this patch.
+			relief.pixels.assign(size * size, 128);
+		}
+		const unsigned char *height = nullptr;
+		float scale = 0;
+		if ( !source.pixels.empty() )
+		{
+			height = source.pixels.data();
+			int w = pTexture->GetXSize(), h = pTexture->GetYSize();
+			for ( unsigned i = 0; i < tex.nMip; ++i )
+			{
+				if ( w == 1 && h == 1 ) return;
+				height += w*h;
+				w = Max(1,w/2); h = Max(1,h/2);
+			}
+			// Depth is authored relative to the source width, not the patch width.
+			float du = sqrtf(sqr(texMapping.ptDU.x) + sqr(texMapping.ptDU.y));
+			if ( du > 0 ) scale = Min(1.0f, source.depth * pTexture->GetXSize() / (du * size * relief.depth));
+			if ( source.tracks ) relief.tracks = true;
+		}
+		for ( int x = left; x < right; ++x )
+		{
+			const int value = height ? int(128.5f + (int(tex.Sample(height)) - 128) * scale) : 128;
+			const int alpha = mask ? mask->Fetch().r : bDoMask ? tex.Sample(tex.pMip).a : 255;
+			unsigned char &dst = relief.pixels[y * size + x];
+			dst = (value * alpha + dst * (255-alpha) + 127) / 255;
+			tex.nU += tex.nDU; tex.nV += tex.nDV;
+		}
+	}
 	void RasterSpan( int nY, int nLeft, int nRight, float fZ, float fDZ, int nBackface )
 	{
 		STextureIterator<NGfx::SPixel8888> tex, mask;
@@ -166,6 +213,8 @@ private:
 				float fMaskU = maskMapping.ptDU.w + nLeft * maskMapping.ptDU.x + nY * maskMapping.ptDU.y;
 				float fMaskV = maskMapping.ptDV.w + nLeft * maskMapping.ptDV.x + nY * maskMapping.ptDV.y;
 				mask.Init( fMaskU, fMaskV, maskMapping.ptDU.x, maskMapping.ptDV.x, pMaskTexture->mips, bTerrainBilinear );
+				// The final synthetic colour tint is not a material layer.
+				if ( pTexture->materialLayer ) ReliefSpan(nY,nLeft,nRight,tex,&mask);
 				for ( ; pDst < pFinish; ++pDst )
 				{
 					const NGfx::SPixel8888 &m = mask.Fetch();
@@ -180,6 +229,7 @@ private:
 		}
 		else
 		{
+			ReliefSpan(nY,nLeft,nRight,tex);
 			if ( bDoMask )
 			{
 				#if defined(_M_IX86)
@@ -587,6 +637,11 @@ void CSW2DScene::Draw( NGfx::CTexture *pTarget, const CTPoint<int> &vViewport )
 {
 	CTrueColorRender r;
 	DrawScene( &r, pTarget, vViewport );
+	if ( S2Relief::Quality() )
+	{
+		if ( !r.relief.pixels.empty() ) r.relief.FinishTerrain( r.res.GetXSize() );
+		NGfx::SetRelief( pTarget, r.relief ); // Also clear recycled patches.
+	}
 	//
 	CDynamicCast<NGfx::I2DBuffer> p2DBuffer( pTarget );
 	for ( int nMip = 0; nMip < p2DBuffer->GetNumMipLevels(); ++nMip )

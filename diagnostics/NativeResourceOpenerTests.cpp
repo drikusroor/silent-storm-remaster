@@ -6,6 +6,7 @@
 #include "../Misc/Geom.h"
 #endif
 #include "../Main/GResource.h"
+#include "../Main/Relief.h"
 #include "../FileIO/PortablePackageIndex.h"
 
 #include <cstdio>
@@ -30,6 +31,12 @@ int main( int argc, char **argv )
 {
 	if ( argc != 3 )
 		return 2;
+#if defined(_WIN32)
+	_putenv_s("S2_RELIEF","1");
+#else
+	setenv("S2_RELIEF","1",1);
+#endif
+	if (!NGScene::HDTexturesEnabled() || NGScene::HDDetailAvailable()) return 25;
 	S2FileIO::PortablePackageIndex index;
 	if ( !index.Open( argv[1] ) || index.Entries().empty() )
 		return 3;
@@ -108,6 +115,20 @@ int main( int argc, char **argv )
 	std::filesystem::create_directories(visualRoot / "res" / "Textures");
 	std::filesystem::create_directories(visualRoot / "res-hd" / "Textures");
 	const int visualId=7654321;
+	// A 2x2 native road without an HD diffuse replacement. The 17-byte
+	// S2R1 payload starts at offset 8. The only key is 0x02000000 | 6151.
+	const int roadId=6151;
+	{
+		const unsigned char bytes[]={
+			0x22,0x8a,0x94,0x96,25,0,0,0,
+			'S','2','R','1',2,0,2,0,0,0,0,61,80,100,156,176,128,
+			1,36,1,32,1,8,7,24,0,2,2,16,8,0,0,0,17,0,0,0};
+		std::ofstream out(visualRoot/"res-hd"/"Textures-9000.res",std::ios::binary);
+		out.write(reinterpret_cast<const char*>(bytes),sizeof(bytes));
+		if(!out)return 31;
+		for(int key:{roadId,roadId|0x01000000})
+			std::ofstream(visualRoot/"res"/"Textures"/std::to_string(key)) << "road";
+	}
 	std::filesystem::copy_file(shardSource,visualRoot / "res-hd" / "Textures-0001.res",std::filesystem::copy_options::overwrite_existing);
 	for(const auto& layer:{"res","res-hd"}) {
 		std::ofstream file(visualRoot / layer / "Textures" / std::to_string(visualId),std::ios::binary);
@@ -129,12 +150,38 @@ int main( int argc, char **argv )
 		return text;
 	};
 	if(!NGScene::HDTexturesEnabled() || readVisual()!="res-hd")return 14;
+	if(!NGScene::HDDetailAvailable())return 26;
+	const auto heightDir=visualRoot / "res-hd" / "relief";
+	std::filesystem::create_directories(heightDir);
+	auto hasHeight=[&]() {
+		CObj<NGScene::CFileRequest> file=new NGScene::CFileRequest("Textures",visualId);
+		file->Read();
+		S2Relief::Map map;
+		return file->LoadRelief(map,2,2);
+	};
+	{
+		const unsigned char bytes[]={'S','2','H','1',2,0,2,0,0,0,0,61,80,100,156,176,128};
+		std::ofstream out(heightDir/(std::to_string(visualId)+".s2h"),std::ios::binary);
+		out.write(reinterpret_cast<const char*>(bytes),sizeof(bytes));
+		if(!out)return 27;
+	}
+	auto hasRoad=[&](int key, unsigned size) {
+		CObj<NGScene::CFileRequest> file=new NGScene::CFileRequest("Textures",key);
+		file->Read();
+		S2Relief::Map map;
+		return file->LoadRelief(map,size,size) && map.tracks && map.pixels.size()==5 && map.pixels[0]==80;
+	};
+#if !defined(__ANDROID__)
+	if(!hasHeight())return 28;
+	if(!hasRoad(roadId,2) || !hasRoad(roadId|0x01000000,2) || hasRoad(roadId,4))return 32;
+#endif
 	const auto revision=NGScene::GetTextureResourceRevision();
 	NGScene::SetHDTexturesEnabled(true);
 	if(NGScene::GetTextureResourceRevision()!=revision)return 15;
 	const auto networkDirs=NGScene::GetNetworkResourceDirectories();
 	if(networkDirs.size()!=1)return 16;
 	NGScene::SetHDTexturesEnabled(false);
+	if(NGScene::HDDetailAvailable() || hasHeight() || hasRoad(roadId,2))return 29;
 	if(NGScene::HDTexturesEnabled() || readVisual()!="res" ||
 	   NGScene::GetTextureResourceRevision()!=revision+1 || NGScene::GetNetworkResourceDirectories()!=networkDirs)return 17;
 	NGScene::RunResourceLoadingThread();
@@ -151,6 +198,15 @@ int main( int argc, char **argv )
 	NGScene::StopResourceLoadingThread();
 	NGScene::SetHDTexturesEnabled(true);
 	if(readVisual()!="res-hd" || NGScene::GetTextureResourceRevision()!=revision+2)return 20;
+	// A mod with its own colour texture must not pick up a lower HD layer's height.
+	std::filesystem::create_directories(visualRoot/"mod"/"Textures");
+	{
+		std::ofstream file(visualRoot/"mod"/"Textures"/std::to_string(visualId),std::ios::binary);
+		file << "mod";
+	}
+	std::ofstream(visualRoot/"mod"/"Textures"/std::to_string(roadId)) << "mod road";
+	NGScene::AddResourceDir("./mod");
+	if(readVisual()!="mod" || hasHeight() || hasRoad(roadId,2))return 30;
 	NGScene::CloseAllResources();
 	NGScene::ClearResourceDirs();
 	std::filesystem::current_path(previousDirectory);

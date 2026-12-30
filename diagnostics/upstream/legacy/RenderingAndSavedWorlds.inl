@@ -33,9 +33,19 @@ static bool NativeAtlasQuadMatches(const NGScene::STransparentTexturePlace& q,in
     for(int i=0;i<4;++i)if(q.vUVs[i].nU!=expected[i][0] || q.vUVs[i].nV!=expected[i][1])return false;return true;
 }
 
+// Atlas placement tests use synthetic textures. Register an isolated HD
+// directory so the full-size cache is exercised even on a data-only install.
+static void RegisterAtlasFixture()
+{
+    const auto root=std::filesystem::path(std::getenv("S2_USER_DATA_DIR")) / "atlas";
+    std::filesystem::create_directories(root / "res-hd");
+    NGScene::AddBaseResourceDirs(root.string().c_str());
+    Require(NGScene::HasHDTextureDirectory(),"missing atlas fixture directory");
+}
 static void NativeParticleAtlasMargin(const char* databasePath,const char* resourcePath,int mode)
 {
     Require(mode>=0 && mode<6 && std::getenv("S2_USER_DATA_DIR"),"atlas particle requires actual mode and isolated profile");
+    RegisterAtlasFixture();
     NativeDisplayContext cleanup;cleanup.Initialize(databasePath,resourcePath,"Silent Storm native particle atlas margin");
     const int oldHD=NGlobal::GetVar("gfx_hd_textures",1).GetInt();struct Restore{int hd;~Restore(){NGlobal::SetVar("gfx_hd_textures",hd);}}restore{oldHD};
     const bool hd=mode>=3,offset=mode==2 || mode==5;NGlobal::SetVar("gfx_hd_textures",int(hd));
@@ -59,6 +69,7 @@ static void NativeParticleAtlasMargin(const char* databasePath,const char* resou
 static void NativeGrassAtlasMargin(const char* databasePath,const char* resourcePath,int mode)
 {
     Require(mode>=0 && mode<8 && std::getenv("S2_USER_DATA_DIR"),"atlas grass requires actual mode and isolated profile");
+    RegisterAtlasFixture();
     NativeDisplayContext cleanup;cleanup.Initialize(databasePath,resourcePath,"Silent Storm native grass atlas margin");
     const int oldHD=NGlobal::GetVar("gfx_hd_textures",1).GetInt();struct Restore{int hd;~Restore(){NGlobal::SetVar("gfx_hd_textures",hd);}}restore{oldHD};
     const bool hd=mode>=4;const int grid=mode%4+1;NGlobal::SetVar("gfx_hd_textures",int(hd));

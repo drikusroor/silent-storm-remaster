@@ -5,6 +5,7 @@
 #include "../FileIO/BasicChunk1.h"
 #endif
 #include "../Main/DG.H"
+#include "../Main/DGHistory.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -44,6 +45,23 @@ int main() {
   if (static_cast<std::uint32_t>(nDGIncFrameRnd) != expectedRng) return 7;
   ClearHoldQueue();
   if (node->Current() != 2) return 8;
+  // Old DG-only owners must release their textures under pressure. Nodes
+  // refreshed recently or still owned elsewhere must survive a trim.
+  CObj<CounterNode> old = new CounterNode, recent = new CounterNode;
+  CPtr<CounterNode> oldWeak = old.GetPtr(), recentWeak = recent.GetPtr();
+  SetToHoldQueue(old.GetPtr(), &due);
+  SetToHoldQueue(node.GetPtr(), &due);
+  old = 0;
+  for (int i = 0; i < 256; ++i) MarkNewDGFrame();
+  SetToHoldQueue(recent.GetPtr(), &due);
+  recent = 0;
+  TrimDGHistory(0, 0);
+  TrimDGHistory(2730, 4096);
+  if (!IsValid(oldWeak) || !IsValid(recentWeak)) return 9;
+  TrimDGHistory(2731, 4096);
+  if (IsValid(oldWeak) || !IsValid(recentWeak) || !IsValid(node)) return 10;
+  ClearHoldQueue();
+  if (IsValid(recentWeak)) return 11;
   std::printf("frame=%d value=%d rng=%u due=%d\n",
               nDGCurrentFrame, node->Current(), expectedRng, due);
   return 0;

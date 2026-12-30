@@ -240,6 +240,9 @@ public:
 	bool bDoesCastShadow;
 	CVec2 pivot;
 	CPtr<CTexture> pTextures[N_PARTICLE_TEXTURES];
+	// Optional visual metadata in the columnar database. Keep v0 and save tags intact.
+	static constexpr int N_CROWN_BUMPS = 16;
+	int crownBumpIDs[N_CROWN_BUMPS] = {};
 	int nGlueToBone;
 	//
 	virtual void Import();

@@ -2,6 +2,7 @@
 #include "GParticles.h"
 #include "GParticleFormat.h"
 #include "GGrass.h"
+#include "GResource.h"
 #include "GParticleInfo.h"
 #include "..\DBFormat\DataTerrain.h"
 #include "..\DBFormat\DataFormat.h"
@@ -25,6 +26,9 @@ void CParticleAnimator::Recalc()
 	value.nGrassSize = 0;
 	value.textures = textureIDs;
 
+	if ( !value.crownInstance && pInstance->bIsCrown && pInstance->light == NDb::CParticleInstance::L_LIT &&
+		CrownLightingEnabled() && HDDetailAvailable() )
+		value.InitCrown( pInstance->GetRecordID() );
 	value.pInfo = pInfo;
 	value.fScale = pInstance->fScale;
 	value.fEndCycle = pInstance->fEndCycle;
@@ -107,7 +111,10 @@ void CGrassAnimator::Recalc()
 		CGrassParticleEffect *pRealValue = new CGrassParticleEffect;
 		const SGrassLayer &gl = pGrassTracker->GetGrassLayer( nLayer );
 		pValue = pRealValue;
-		pRealValue->positions = pGrassPos->GetValue()->positions;
+		const auto &source = *pGrassPos->GetValue();
+		pRealValue->positions = source.positions;
+		pRealValue->baseCount = int(source.positions.size());
+		pRealValue->positions.insert(pRealValue->positions.end(),source.shoots.begin(),source.shoots.end());
 		pRealValue->colors.resize( pRealValue->positions.size() );
 		pRealValue->waveAmps.resize( pRealValue->positions.size() );
 		pRealValue->scale = pDBGrass->ptScale;

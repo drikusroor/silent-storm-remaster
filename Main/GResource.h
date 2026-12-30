@@ -7,6 +7,7 @@
 #include "DG.H"
 #include "../FileIO/FilesPackage.h"
 #include <atomic>
+namespace S2Relief { struct Map; }
 namespace NGScene
 {
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -43,6 +44,8 @@ class CFileRequest : public CObjectBase
 	int nID;
 	std::atomic<bool> bIsReady;
 	CMemoryStream data;
+	bool fromHD = false;
+	bool fromBase = false;
 public:
 	CFileRequest() : pszResName(0), nID(0), bIsReady(true) {}
 	CFileRequest( const char *pszResName, int nID );
@@ -50,11 +53,15 @@ public:
 	CMemoryStream* operator->() { return &data;; }
 	CMemoryStream* GetStream() { return &data; }
 	void Read();
+	bool IsFromHD() const { return fromHD; }
+	bool LoadRelief( S2Relief::Map &map, unsigned width, unsigned height ) const;
 	bool IsReady() const { return bIsReady.load(); }
 };
 void ReleaseFileRequestHolder();
 bool HDTexturesEnabled();
 bool HasHDTextureDirectory();
+// The user's preference may be on even when only original data is installed.
+inline bool HDDetailAvailable() { return HDTexturesEnabled() && HasHDTextureDirectory(); }
 void SetHDTexturesEnabled( bool enabled );
 unsigned GetTextureResourceRevision();
 void AddFileRequest( CFileRequest *pReq );

@@ -5,6 +5,7 @@
 #include <atomic>
 #include <memory>
 #include <vector>
+namespace S2Relief { struct Map; }
 
 namespace NGfx {
 // Depth-stencil format for D3DFMT_D24S8: D24S8 where the GPU can render to it, otherwise D32FS8.
@@ -35,7 +36,8 @@ public:
   HRESULT GetSurfaceLevel(unsigned, BgfxSurface**);
   HRESULT GetCubeMapSurface(D3DCUBEMAP_FACES, unsigned, BgfxSurface**);
   // For textures written once by their loader: the GPU keeps the contents, the CPU copy is freed.
-  void ReleaseCopy();
+  void ReleaseCopy(bool completeHDMips = false);
+  void SetRelief(const S2Relief::Map&);
 };
 class BgfxDeclaration;
 class BgfxBuffer : public BgfxResource {

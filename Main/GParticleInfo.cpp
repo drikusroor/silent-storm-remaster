@@ -2,9 +2,18 @@
 #include "GParticleInfo.h"
 #include "GParticleFormat.h"
 #include "GGrass.h"
+#include "GrassDetail.h"
+#include "GResource.h"
+#include "CrownNormals.h"
+#include "../MiscDll/Commands.h"
 #include "Bound.h"
 #include "DG.h"
 #include "GfxBuffers.h"
+#include "GTexture.h"
+#include "../Misc/BasicShare.h"
+#include "../DBFormat/DataFormat.h"
+#include <cstdio>
+#include <cstdlib>
 
 static CVec3 NormalizedDif( const CVec3 &a, const CVec3 &b ) { CVec3 d( a - b ); Normalize(&d); return d; }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -126,6 +135,214 @@ inline void FastSinCos( float fAngle, float *pfSin, float *pfCos )
 	n += N_SIN_TABLE_PERIOD / 4;
 	*pfCos = fSinTable[n] + ( fSinTable[n+1] - fSinTable[n] ) * fResidual;
 }
+bool CrownLightingEnabled()
+{
+#if defined(__ANDROID__)
+	return false;
+#else
+	static const bool enabled = [] {
+		const char *value = std::getenv( "S2_CROWNS" );
+		return !value || (value[0] == '1' && value[1] == 0);
+	}();
+	return enabled;
+#endif
+}
+
+externA5 CBasicShare<STextureKey, CFileTexture, STextureKeyHash> shareTextures;
+
+void CStandardParticleEffect::InitCrown( int instanceID )
+{
+	crownInstance = instanceID;
+	const NDb::CParticleInstance *instance = NDb::GetParticleInstance(instanceID);
+	if ( !instance || !instance->pParticle )
+		return;
+	crownParticle = instance->pParticle->GetRecordID();
+	crownSlots.resize( Min(int(textures.size()), NDb::CParticleInstance::N_CROWN_BUMPS) );
+
+	static CResourceTracker resources("Textures");
+	for ( int slot = 0; slot < crownSlots.size(); ++slot )
+	{
+		if ( !IsValid(instance->pTextures[slot]) )
+			continue;
+		SCrownSlot &s = crownSlots[slot];
+		s.color = instance->pTextures[slot]->GetRecordID();
+		s.normal = instance->crownBumpIDs[slot];
+		if ( !s.normal )
+		{
+			s.normal = S2Crown::InheritedNormal( *instance, slot );
+			s.inherited = s.normal != 0;
+		}
+		// The shader is calibrated to B_UK_Tree_00. An unsupported or missing
+		// texture must never become a checkerboard or another slot's normal.
+		const auto *map = s.normal == 699 ? NDb::GetTexture(s.normal) : nullptr;
+		if ( map && map->nWidth == 64 && map->nHeight == 64 && !map->bIsDXT &&
+			resources.DoesExist(s.normal) )
+			s.texture = shareTextures.Get( STextureKey(s.normal, STextureKey::TK_TRANSPARENT) );
+	}
+}
+
+void CStandardParticleEffect::ShadeCrown( const CParticlesInfo &info, const CVec3 &sun )
+{
+	// These effects have static centres, animated only by spinning the
+	// billboards. Reuse the visibility factors across camera motion.
+	if ( info.nParticles < 1 || info.nParticles > 768 )
+		return;
+	CVec3 local( sun * CVec3(transform._11, transform._21, transform._31),
+		sun * CVec3(transform._12, transform._22, transform._32),
+		sun * CVec3(transform._13, transform._23, transform._33) );
+	if ( local * local < 1e-8f )
+		return;
+	Normalize( &local );
+	const CVec3 change = local - cachedSun;
+	if ( crownLight.size() == info.nParticles && change * change < 0.00001f )
+		return;
+	cachedSun = local;
+	crownLight.assign( info.nParticles, CVec2(1,1) );
+	vector<float> radius2( info.nParticles, 0 );
+	for ( int i = 0; i < info.nParticles; ++i )
+	{
+		const SParticle &p = info.particles[i];
+		if ( p.pos.nKeys != 1 || p.scale.nKeys != 1 || p.sprite.nKeys != 1 )
+			return;
+		const unsigned int slot = p.sprite.keys[0].value;
+		if ( slot >= textures.size() || !IsValid(textures[slot]) )
+			continue;
+		const CVec2 &size = p.scale.keys[0].value;
+		radius2[i] = 0.25f * fabs(size.x * size.y);
+	}
+	float total = 0;
+	int count = 0;
+	for ( int i = 0; i < info.nParticles; ++i )
+	{
+		if ( radius2[i] <= 0 ) continue;
+		float sky = 0, blocked = 0;
+		const CVec3 &centre = info.particles[i].pos.keys[0].value;
+		for ( int j = 0; j < info.nParticles; ++j )
+		{
+			if ( i == j || radius2[j] <= 0 ) continue;
+			const CVec3 offset = info.particles[j].pos.keys[0].value - centre;
+			const float distance2 = offset * offset;
+			const float h = offset * local;
+			const float lateral2 = Max(0.0f, distance2 - h * h);
+			const float spread = 0.48f * radius2[j] + 0.2f * radius2[i];
+			if ( h > 0 && lateral2 < 6 * spread )
+				blocked += radius2[j] / spread * expf(-lateral2 / spread);
+			if ( offset.z > 0 && distance2 > 1e-8f )
+				sky += radius2[j] / (distance2 + radius2[j]) * offset.z / sqrtf(distance2);
+		}
+		const float direct = expf(-0.32f * blocked);
+		const float value = 0.30f + 0.35f * expf(-0.18f * sky) + 0.63f * direct;
+		crownLight[i] = CVec2( value, direct );
+		total += value;
+		++count;
+	}
+	if ( count )
+		for ( int i = 0; i < info.nParticles; ++i )
+			if ( radius2[i] > 0 )
+				crownLight[i].x = Clamp( crownLight[i].x * count / total, 0.60f, 1.38f );
+}
+
+static bool CrownMap( const CStandardParticleEffect::SCrownSlot &slot, STransparentTexturePlace *uv )
+{
+	if ( !IsValid(slot.texture) ) return false;
+	CDGPtr<CPtrFuncBase<NGfx::CTexture> > tex( slot.texture );
+	tex.Refresh();
+	NGfx::CTexture *texture = tex->GetValue();
+	NGfx::STexturePlaceInfo region;
+	CObj<NGfx::CTexture> holder = NGfx::GetTextureContainer( texture, &region );
+	if ( !IsValid(holder) || !NGfx::HasSameContainer(NGfx::GetTransparentTextureCache(), holder) ||
+		region.place.x2 - region.place.x1 != 64 || region.place.y2 - region.place.y1 != 64 )
+		return false;
+	// The 64px normal is sampled through LOD 3 only. Inset half of that
+	// level's texel to avoid a neighbouring diffuse rectangle.
+	GetTransparentTexturePlace( uv, texture, 4.0f );
+	return true;
+}
+
+static void CrownDirection( STransparentTexturePlace *place, const STransparentTexturePlace &uv,
+	const CVec2 &sun, float sine, float cosine, const CVec2 &scale, float direct )
+{
+	// Double-sided leaves. Project sunlight into this rotated sprite's
+	// tangent plane. Normal Y points against increasing texture V.
+	const float x = (sun.x * cosine + sun.y * sine) * (scale.x < 0 ? -1 : 1);
+	const float y = (sun.x * sine - sun.y * cosine) * (scale.y < 0 ? -1 : 1);
+	const int sx = Clamp( Float2Int(15 * x * direct) + 16, 1, 31 );
+	const int sy = Clamp( Float2Int(15 * y * direct) + 16, 1, 31 );
+	for ( int j = 0; j < 4; ++j )
+	{
+		// D3DCOLOR is decoded as RGBA by the backend. Keep the 11-bit
+		// coordinates intact, storing three low UV bits next to each direction.
+		const unsigned u = uv.vUVs[j].nU, v = uv.vUVs[j].nV;
+		place->crown[j] = ((u >> 3) << 16) | ((v >> 3) << 8) |
+			((u & 7) << 5) | sx | ((((v & 7) << 5) | sy) << 24);
+	}
+}
+
+static DWORD ShadeFoliage( DWORD color, float gain )
+{
+	const auto channel = [gain]( DWORD c ) -> DWORD {
+		return Min(255, Float2Int( float(c & 255) * gain ));
+	};
+	return (color & 0xff000000u) | (channel(color >> 16) << 16) |
+		(channel(color >> 8) << 8) | channel(color);
+}
+
+
+// Additional colour-pass sprites only on the reviewed Tree01, Tree02 and
+// BigTree clouds. Lower density on Model1, never repair gaps in Model2.
+static float CrownTwigDensity( int particle )
+{
+	switch ( particle )
+	{
+	case 74: case 89: case 115: return 0.44f;
+	case 75: case 90: case 116: return 0.15f;
+	default: return 0;
+	}
+}
+
+static void AddCrownTwig( IParticleOutput *output, unsigned seed, float size, const CVec3 &pos,
+	const CVec2 &scale, const CVec2 &pivot, float halfScale, float angle, DWORD color,
+	STransparentTexturePlace place, const STransparentTexturePlace &normal, const CVec2 &sun, float direct )
+{
+	// Stable staggered thresholds in fractions of the viewport height. No
+	// change to the original sprite or to the game RNG on a buffer replay.
+	float projected = output->ProjectedScale(pos) * size;
+	float fade = Clamp((projected - 0.032f - 0.021f*S2Grass::Unit(seed+1)) / 0.043f, 0.f, 1.f);
+	fade = fade * fade * (3.f - 2.f * fade);
+	DWORD alpha = DWORD((color >> 24) * fade * 0.82f + 0.5f);
+	if ( !alpha ) return;
+
+	// Anchor the new centre in world space. Keep the small leaf cluster
+	// close to its surviving parent, even as the camera rotates.
+	CVec3 offset( S2Grass::Unit(seed+2)-0.5f, S2Grass::Unit(seed+3)-0.5f, S2Grass::Unit(seed+4)-0.5f );
+	CVec3 centre = pos + offset * (0.44f * size);
+	float ratio = 0.35f + 0.13f*S2Grass::Unit(seed+5);
+	float sine, cosine;
+	FastSinCos( angle + (S2Grass::Unit(seed+6)-0.5f)*2.8f, &sine, &cosine );
+	const auto &orientation = output->GetOrientationInfo();
+	CVec3 quad[4];
+	for ( int i = 0; i < 4; ++i )
+	{
+		float x = ((i == 1 || i == 2 ? 1.f : -1.f) - pivot.x) * scale.x * halfScale * ratio;
+		float y = ((i > 1 ? 1.f : -1.f) - pivot.y) * scale.y * halfScale * ratio;
+		quad[i] = centre + orientation.vBasic[0] * (cosine*x - sine*y)
+			+ orientation.vBasic[1] * (sine*x + cosine*y);
+	}
+	CrownDirection( &place, normal, sun, sine, cosine, scale, direct );
+	output->AddParticle( quad, (color & 0x00ffffffu) | (alpha << 24), place, centre * orientation.vDepth );
+	static const bool trace = std::getenv("S2_CROWNS_TRACE") != nullptr;
+	if ( trace )
+	{
+		static int remaining = 12;
+		if ( remaining > 0 )
+		{
+			--remaining;
+			std::fprintf(stderr, "[crowns] twig projected=%.3f fade=%.2f ratio=%.2f alpha=%u\n",
+				projected, fade, ratio, unsigned(alpha) );
+		}
+	}
+}
+
 static void WrapParticlePosition( CVec3 *pPos, const CVec3 &center, const CVec2 &wrap )
 {
 	if ( wrap.x != 0 )
@@ -147,6 +364,21 @@ void CStandardParticleEffect::AddParticles( IParticleOutput *pRender )
 	vector<STransparentTexturePlace> texturePlaces( textures.size() );
 	vector<char> texValid( textures.size() );
 	InitTexturePlaces( &texturePlaces, &texValid, textures );
+	const bool crown = crownInstance && pRender->crownSun * pRender->crownSun > 0;
+	const float twigDensity = crown && NGlobal::GetVar("gfx_crown_twigs",1).GetInt() ?
+		CrownTwigDensity(crownParticle) : 0;
+	vector<STransparentTexturePlace> normals;
+	vector<char> hasNormal;
+	CVec2 sun(0,0);
+	if ( crown )
+	{
+		ShadeCrown( *pParticles, pRender->crownSun );
+		normals.resize( crownSlots.size() );
+		hasNormal.resize( crownSlots.size() );
+		for ( int i = 0; i < crownSlots.size(); ++i )
+			hasNormal[i] = CrownMap( crownSlots[i], &normals[i] );
+		sun = CVec2( pRender->crownSun * orientation.vBasic[0], pRender->crownSun * orientation.vBasic[1] );
+	}
 	// Retail 0x541472: repeat around the camera's intersection with the z=0 plane.
 	CVec3 wrapCenter = orientation.vBasic[3];
 	if ( vWrap.x != 0 && orientation.vBasic[2].z != 0 )
@@ -244,7 +476,34 @@ void CStandardParticleEffect::AddParticles( IParticleOutput *pRender )
 				ONE_VERTEX( 2,  1 ,  1 )
 				ONE_VERTEX( 3, -1 ,  1 )
 #undef ONE_VERTEX
+				if ( crown && nSprite < crownSlots.size() )
+				{
+					const CVec2 lighting = n < crownLight.size() ? crownLight[n] : CVec2(1,1);
+					dwColor = ShadeFoliage( dwColor, lighting.x );
+					if ( hasNormal[nSprite] )
+						CrownDirection( &texturePlaces[nSprite], normals[nSprite], sun, fSin, fCos, scale, lighting.y );
+					SCrownSlot &s = crownSlots[nSprite];
+					if ( !s.traced )
+					{
+						s.traced = !IsValid(s.texture) || hasNormal[nSprite];
+						if ( std::getenv("S2_CROWNS_TRACE") )
+							std::fprintf(stderr, "[crowns] instance=%d particle=%d slot=%u color=%d normal=%d source=%s active=%d sun=%.2f,%.2f shade=%.2f direct=%.2f\n",
+								crownInstance, crownParticle, nSprite, s.color, s.normal,
+								s.inherited ? "same-sprite" : s.normal ? "db" : "none",
+								int(hasNormal[nSprite]), sun.x, sun.y, lighting.x, lighting.y );
+					}
+				}
 				pRender->AddParticle( vPos, dwColor, texturePlaces[nSprite], pos * orientation.vDepth );
+				if ( twigDensity > 0 && nSprite < hasNormal.size() && hasNormal[nSprite] )
+				{
+					unsigned seed = S2Grass::Mix(unsigned(crownParticle)*0x9e3779b9u ^ unsigned(n));
+					if ( S2Grass::Unit(seed) < twigDensity )
+					{
+						const float size = fabsf(fScale) * Max(fabsf(scale.x), fabsf(scale.y));
+						AddCrownTwig( pRender, seed, size, pos, scale, pivot, fHalfScale, rot, dwColor,
+							texturePlaces[nSprite], normals[nSprite], sun, n < crownLight.size() ? crownLight[n].y : 1.f );
+					}
+				}
 			}
 		}
 	}
@@ -267,17 +526,33 @@ void CGrassParticleEffect::AddParticles( IParticleOutput *pRender )
 		pTex.Refresh();
 		GetGrassTexturePlace( &texturePlaces, nGrassSize, pTex->GetValue() );
 	}
-	for ( int nParticle = 0; nParticle < positions.size(); ++nParticle )
+	const int original = baseCount < 0 ? int(positions.size()) : baseCount;
+	const bool detail = original < int(positions.size()) && pRender->projectionY > 0 && HDDetailAvailable() &&
+		NGlobal::GetVar("gfx_grass_detail",1).GetInt() != 0;
+	int added = 0;
+	for ( int nParticle = 0; nParticle < (detail ? int(positions.size()) : original); ++nParticle )
 	{
+		const bool shoot = nParticle >= original;
 		CVec3 pos = positions[ nParticle ];
 		float rot = 0;
 		int nSprite;
+		unsigned int nSeed;
+		std::memcpy(&nSeed, &pos.x, sizeof(nSeed));
+		nSeed ^= unsigned(nParticle) * 713u;
+		float fade = 1.f;
+		if ( shoot )
+		{
+			nSeed = S2Grass::Mix(nSeed);
+			fade = S2Grass::Fade(pRender->ProjectedScale(pos),S2Grass::Unit(nSeed));
+			if ( fade < 0.015f ) continue;
+			rot = (S2Grass::Unit(nSeed+1)-0.5f)*0.43f;
+			++added;
+		}
 
 		float fRandom = GetPseudoRandomForBlade( nParticle );
 		float fAmp = waveAmps[ nParticle ];
 		if ( fAmp > 0 )
 			rot += fAmp * sin( fRandom * FP_2PI + fTEffect * (5 + fRandom * 10) );
-		unsigned int nSeed = (nParticle * 713) ^ (*(int*)&pos.x);
 		nSprite = (int)( nSeed % (nGrassSize * nGrassSize ) );
 		//nSprite = (int)( random.Get() & 0xffffff ) % (nGrassSize * nGrassSize );
 
@@ -287,6 +562,7 @@ void CGrassParticleEffect::AddParticles( IParticleOutput *pRender )
 
 		CVec2 v[4];
 		float fHalfScale = 0.5f * ( 1 - fRandom * fScaleRange );
+		if ( shoot ) fHalfScale *= (0.50f + 0.30f*S2Grass::Unit(nSeed+2)) * (0.70f + 0.30f*fade);
 		v[0] = fHalfScale * CVec2( - fXPivot - 1, - fYPivot - 1 );
 		v[1] = fHalfScale * CVec2( - fXPivot + 1, - fYPivot - 1 );
 		v[2] = fHalfScale * CVec2( - fXPivot + 1, - fYPivot + 1 );
@@ -294,6 +570,7 @@ void CGrassParticleEffect::AddParticles( IParticleOutput *pRender )
 
 		CVec3 dir = pos - orientation.vBasic[3];
 		float fCamDist = dir * orientation.vBasic[2];
+		if ( fabsf(fCamDist) < 0.0001f ) continue;
 		CVec3 vPos[4];
 		for ( int i = 0; i < 4; ++i )
 		{
@@ -305,7 +582,15 @@ void CGrassParticleEffect::AddParticles( IParticleOutput *pRender )
 			vPos[i] += orientation.vBasic[3];
 		}
 		DWORD dwColor = colors[nParticle].color | 0xff000000; // set alpha to 1
+		if ( shoot ) dwColor = (dwColor & 0x00ffffff) | (DWORD(244.f*fade+0.5f)<<24);
 		pRender->AddParticle( vPos, dwColor, texturePlaces[nSprite], pos * orientation.vDepth );
+	}
+	if ( detail && std::getenv("S2_GRASS_TRACE") && original )
+	{
+		static unsigned count = 0;
+		if ( count++ < 12 || count % 300 == 0 )
+			std::fprintf(stderr, "Grass base=%d extra=%d max=%d zoom=%.4f\n",original,added,
+				int(positions.size())-original,pRender->ProjectedScale(positions[0]));
 	}
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////

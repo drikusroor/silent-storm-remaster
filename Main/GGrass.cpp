@@ -1,5 +1,7 @@
 #include "StdAfx.h"
 #include "GGrass.h"
+#include "GrassDetail.h"
+#include "GResource.h"
 #include "Grid.h"
 #include "Transform.h"
 #include "aiMap.h"
@@ -91,6 +93,48 @@ void CGrassPosCalcer::Recalc()
 		{
 			pos.z = exits.front().z;
 			pValue->positions.push_back( pos );
+		}
+	}
+	if ( !S2Grass::Enabled() || !HDDetailAvailable() || pValue->positions.empty() )
+		return;
+	NDb::CGrass *type = NDb::GetGrass( layer.nGrassID );
+	if ( !type || !type->pTexture )
+		return;
+	const unsigned limit = S2Grass::ShootLimit(type->pTexture->GetRecordID(), type->nSideSize);
+	if ( !limit )
+		return;
+	// Match the original terrain sampler, including holes and sector updates.
+	// Reject shoots across a steep drop or outside the painted grass mask.
+	const float radius = Min(0.55f, type->ptScale.x * 0.63f);
+	const unsigned sector = (unsigned(nOriginLayer)<<24) ^ (nYBeg<<14) ^ nXBeg;
+	const auto density = [&](float x, float y) {
+		int i = int(x), j = int(y);
+		x -= i; y -= j;
+		return ((1-y)*((1-x)*layer.grass[j][i] + x*layer.grass[j][i+1]) +
+			y*((1-x)*layer.grass[j+1][i] + x*layer.grass[j+1][i+1])) / 255.f;
+	};
+	vector<CVec3> enters, exits;
+	for ( unsigned k = 0; k < pValue->positions.size(); ++k )
+	{
+		const CVec3 &base = pValue->positions[k];
+		const float bx = base.x * FP_INV_GRID_STEP, by = base.y * FP_INV_GRID_STEP;
+		if ( bx < nXBeg || by < nYBeg || bx >= nXTo || by >= nYTo ) continue;
+		const float weight = density(bx,by);
+		const unsigned seed = S2Grass::Mix(sector ^ (k * 0x9e3779b9u));
+		const float rot = FP_2PI * S2Grass::Unit(seed);
+		for ( unsigned j = 0; j < limit; ++j )
+		{
+			const float angle = rot + j*2.0943951f + 0.56f*S2Grass::Unit(seed+2*j+1);
+			const float r = radius * (0.32f + 0.68f*S2Grass::Unit(seed+2*j+2));
+			const float x = bx + cosf(angle)*r, y = by + sinf(angle)*r;
+			if ( x < nXBeg || y < nYBeg || x >= nXTo || y >= nYTo ) continue;
+			// Hand-placed blades can grow where the density field is empty.
+			// Give those only one close companion, never fill the surroundings.
+			if ( weight > 0 ? density(x,y) < Max(0.008f,0.44f*weight) : j != 0 || r > 0.29f ) continue;
+			enters.clear(); exits.clear();
+			res.GetPoints( &enters, &exits, (x-nXBeg)*N_SAMPLES_PER_TILE, (y-nYBeg)*N_SAMPLES_PER_TILE );
+			if ( exits.empty() || fabsf(exits.front().z-base.z) > 0.13f ) continue;
+			pValue->shoots.emplace_back(x*FP_GRID_STEP,y*FP_GRID_STEP,exits.front().z);
 		}
 	}
 }

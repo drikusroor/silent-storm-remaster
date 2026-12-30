@@ -153,7 +153,7 @@ public:
 		vNormal = _vNormal;
 	}
 	__forceinline void WriteParticle( NGfx::SGeomVecFull *pRes, const CVec3 &v, const NGfx::SShortTextureUV &tex, 
-		short nLU, short nLV, DWORD dwColor )
+		short nLU, short nLV, DWORD dwColor, DWORD crown )
 	{
 		AddMMXBoundPoint( &v );
 		pRes->pos = v;
@@ -162,7 +162,7 @@ public:
 		pRes->texLM.nU = nLU;
 		pRes->texLM.nV = nLV;
 		pRes->texU.dw = dwColor;
-		pRes->texV.dw = 0;
+		pRes->texV.dw = crown;
 	}
 	void AddParticle( const CVec3 vPos[4], DWORD dwColor, const STransparentTexturePlace &tPlace,
 		float fDepth )
@@ -178,10 +178,10 @@ public:
 		pWriteBuffer->nTarget += 4;
 		short nU = pl.vStart.nU, nV = pl.vStart.nV;
 		short nU1 = pl.vStart.nU + pl.vSize.nU, nV1 = pl.vStart.nV + pl.vSize.nV;
-		WriteParticle( pRes + 0, vPos[0], tPlace.vUVs[0], nU,  nV1, dwColor );
-		WriteParticle( pRes + 1, vPos[1], tPlace.vUVs[1], nU1, nV1, dwColor );
-		WriteParticle( pRes + 2, vPos[2], tPlace.vUVs[2], nU1, nV,  dwColor );
-		WriteParticle( pRes + 3, vPos[3], tPlace.vUVs[3], nU,  nV,  dwColor );
+		WriteParticle( pRes + 0, vPos[0], tPlace.vUVs[0], nU,  nV1, dwColor, tPlace.crown[0] );
+		WriteParticle( pRes + 1, vPos[1], tPlace.vUVs[1], nU1, nV1, dwColor, tPlace.crown[1] );
+		WriteParticle( pRes + 2, vPos[2], tPlace.vUVs[2], nU1, nV,  dwColor, tPlace.crown[2] );
+		WriteParticle( pRes + 3, vPos[3], tPlace.vUVs[3], nU,  nV,  dwColor, tPlace.crown[3] );
 
 		StoreMMXBoundResult( &bcPart.ptMin, &bcPart.ptMax );
 		pl.Inc();

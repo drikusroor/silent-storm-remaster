@@ -1,6 +1,7 @@
 #include "../Main/StdAfx.h"
 namespace NGfx { unsigned BlockingReadbackCountForDiagnostics(); }
 #include <cstdint>
+#include <filesystem>
 #include <cstring>
 #include <new>
 #if !defined(_WIN32)
@@ -215,6 +216,41 @@ int RunTerrainHD(const char* packDir) {
 }
 CObj<NGfx::CGeometry> Quad(float left,float top,float right,float bottom,float z);
 void Draw(NGfx::CRenderContext& context,NGfx::CGeometry* geometry);
+// A 512px shrub can cover just four shadow texels at the foot of a wall.
+// Check the opaque half, the gap and the final averaged texel on the GPU.
+bool SpriteAtlasCoverage() {
+  CObj<NGfx::CTexture> sprite=NGfx::MakeTexture(512,512,10,NGfx::SPixel8888::ID,NGfx::TRANSPARENT_TEXTURE,NGfx::CLAMP);
+  if(!IsValid(sprite))return false;
+  for(int level=0;level<sprite->GetNumMipLevels() && level<10;++level) {
+    NGfx::CTextureLock<NGfx::SPixel8888> lock(sprite,level,NGfx::INPLACE);
+    for(int y=0;y<lock.GetYSize();++y)for(int x=0;x<lock.GetXSize();++x)
+      lock[y][x]=NGfx::SPixel8888(0,0,0,lock.GetXSize()==1?128:(x<lock.GetXSize()/2?255:0));
+  }
+  NGfx::STexturePlaceInfo place;
+  CObj<NGfx::CTexture> atlas=NGfx::GetTextureContainer(sprite,&place);
+  if(!IsValid(atlas) || place.size.x!=4096 || place.size.y!=4096)return false;
+  NGfx::CRenderContext context;
+  context.SetCulling(NGfx::CULL_NONE);context.SetDepth(NGfx::DEPTH_NONE);
+  context.SetAlphaCombine(NGfx::COMBINE_ALPHA);
+  context.SetVertexShader(vsTexture);context.SetPixelShader(psTextureCopyAlpha);context.SetTexture(0,atlas);
+  context.ClearBuffers(0xffffffff);
+  constexpr float halfPixel=1.0f/128;
+  for(int level=7;level<=9;++level) {
+    const float x=-1-halfPixel+(level-7)*.5f, y=1+halfPixel;
+    const float size=float(place.size.x>>level)/64;
+    Draw(context,Quad(x,y,x+size,y-size,.5f));
+  }
+  CArray2D<NGfx::SPixel8888> pixels;
+  NGfx::MakeScreenShot(&pixels,false);
+  for(int level=7;level<=9;++level) {
+    const int width=sprite->GetXSize()>>level;
+    const int left=(level-7)*32+(place.place.x1>>level), row=(place.place.y1>>level)+width/2;
+    const int leaf=pixels[row][left+width/4].r, gap=pixels[row][left+3*width/4].r;
+    std::printf("Sprite atlas: width=%d leaf=%d gap=%d\n",width,leaf,gap);
+    if(width==1 ? (leaf<112 || leaf>144) : (leaf>=64 || gap<=191))return false;
+  }
+  return sprite->GetNumMipLevels()>=10;
+}
 int RunGraphicsOptions() {
   if(NGlobal::GetVar("gfx_hd_textures",0).GetInt()!=1 || !NGScene::HDTexturesEnabled())return 181;
   // Existing profiles must not retain the removed low-quality presets.
@@ -237,11 +273,19 @@ int RunGraphicsOptions() {
   NGlobal::SetVar("gfx_hd_textures",0);
   { CDynamicCast<NGfx::I2DBuffer> cache(NGfx::GetTransparentTextureCache());
     if(NGScene::HDTexturesEnabled() || NGScene::GetTextureResourceRevision()!=hdRevision+1 ||
-       !cache || cache->GetXSize()!=1024)return 182; }
+       !cache || cache->GetXSize()!=1024 || cache->GetNumMipLevels()!=4)return 182; }
   NGlobal::SetVar("gfx_hd_textures",1);
+  // The setting can stay enabled after uninstalling the HD pack. Retain the
+  // original atlas until an HD directory is actually registered.
+  { CDynamicCast<NGfx::I2DBuffer> cache(NGfx::GetTransparentTextureCache());
+    if(!cache || cache->GetXSize()!=1024 || cache->GetNumMipLevels()!=4)return 185; }
+  std::filesystem::create_directories("graphics-fixture/res-hd");
+  NGScene::AddBaseResourceDirs("graphics-fixture");
   { CDynamicCast<NGfx::I2DBuffer> cache(NGfx::GetTransparentTextureCache());
     if(!NGScene::HDTexturesEnabled() || NGScene::GetTextureResourceRevision()!=hdRevision+2 ||
-       !cache || cache->GetXSize()!=4096)return 183; }
+       !cache || cache->GetXSize()!=4096)return 183;
+    if(!SpriteAtlasCoverage())return 184; }
+  NGScene::ClearResourceDirs();
   NGlobal::SetVar("gfx_anisotropic_filter",1);
   NGfx::Flip();
   if(NGfx::pDevice->PresentationResetFlags()&(BGFX_RESET_VSYNC|BGFX_RESET_MAXANISOTROPY))return 54;
@@ -923,6 +967,47 @@ int RunCubeTextureFiltering() {
   return 0;
 }
 
+// HD ladders and cables end at 1x16 and 8x1 in their files. Shrink
+// them past the last authored level and check alpha in both orientations.
+bool RectangularMipCoverage(bool vertical) {
+  const int width=vertical?64:1024, height=vertical?1024:128;
+  const int levels=vertical?7:8;
+  CObj<NGfx::CTexture> tex=NGfx::MakeTexture(width,height,levels,NGfx::SPixel8888::ID,NGfx::REGULAR,NGfx::CLAMP);
+  if(!IsValid(tex))return false;
+  for(int level=0;level<levels;++level) {
+    NGfx::CTextureLock<NGfx::SPixel8888> lock(tex,level,NGfx::INPLACE);
+    for(int y=0;y<lock.GetYSize();++y)for(int x=0;x<lock.GetXSize();++x) {
+      const bool solid=vertical ? y<lock.GetYSize()/2 : x<lock.GetXSize()/2;
+      lock[y][x]=NGfx::SPixel8888(0,0,0,solid?255:0);
+    }
+  }
+  NGfx::ReleaseCpuCopy(tex,true);
+  NGfx::CRenderContext context;
+  context.SetCulling(NGfx::CULL_NONE);context.SetDepth(NGfx::DEPTH_NONE);
+  context.SetAlphaCombine(NGfx::COMBINE_ALPHA);
+  context.SetVertexShader(vsTexture);context.SetPixelShader(psTextureCopyAlpha);context.SetTexture(0,tex);
+  context.ClearBuffers(0xffffffff);
+  // Place the 16, 8, 4, 2 and 1 px quads on physical pixel centers.
+  const CVec2 screen=NGfx::GetScreenRect();
+  if(screen.x<100 || screen.y<32)return false;
+  constexpr int top=16;
+  for(int n=0;n<5;++n) {
+    const int size=16>>n,left=16+20*n;
+    const float x=-1+(2*left-1)/screen.x, y=1-(2*top-1)/screen.y;
+    Draw(context,Quad(x,y,x+2*size/screen.x,y-2*size/screen.y,.5f));
+  }
+  CArray2D<NGfx::SPixel8888> image;
+  NGfx::MakeScreenShot(&image,false);
+  for(int n=0;n<5;++n) {
+    const int size=16>>n,left=16+20*n;
+    const int first=size/4,last=3*size/4;
+    const int ink=vertical?image[top+first][left].r:image[top][left+first].r;
+    const int gap=vertical?image[top+last][left].r:image[top][left+last].r;
+    std::printf("Rectangular mip %dx%d -> %d: ink=%d gap=%d\n",width,height,size,ink,gap);
+    if(size==1 ? (ink<112 || ink>144) : (ink>=64 || gap<=191))return false;
+  }
+  return true;
+}
 int RunReleasedTextureCopy() {
   NGfx::SRenderTargetsInfo targets;
   if(!NGfx::SetMode(NGfx::SVideoMode(128,128,32,NGfx::WINDOWED),targets))return 400;
@@ -966,6 +1051,8 @@ int RunReleasedTextureCopy() {
   const auto cubeBefore=NGfx::TextureCopyStats();
   NGfx::ReleaseCpuCopy(cube);
   if(NGfx::TextureCopyStats().releasedBytes-cubeBefore.releasedBytes!=6*16*16*4)return 406;
+  NGlobal::SetVar("gfx_anisotropic_filter",1);
+  if(!RectangularMipCoverage(true) || !RectangularMipCoverage(false))return 407;
   std::printf("released texture copies: GPU texels kept, late writes counted and ignored, atlases and targets kept\n");
   return 0;
 }
