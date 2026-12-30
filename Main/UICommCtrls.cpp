@@ -1842,7 +1842,9 @@ int CVideoPlayer::GetFrameCount()
 // then ALWAYS the base CWindow::Draw.  Modeled on the CScreenShot::Draw twin (the
 // dev CRectLayout uses a scale + texel-units texcoord; CreateDynamicRects clips to
 // the screen window).  The release additionally letterboxes with explicit black
-// bars. Fit is recalculated each draw without restarting playback.
+// bars outside the fitted picture; nothing is painted under the picture itself,
+// so its alpha shows what is behind. Fit is recalculated each draw without
+// restarting playback.
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 void CVideoPlayer::Draw( const STime &sTime, NGScene::I2DGameView *pView )
 {
@@ -1866,9 +1868,16 @@ void CVideoPlayer::Draw( const STime &sTime, NGScene::I2DGameView *pView )
 				// quad size = movie dims * (real/movie) scale = the real window size (baked)
 				CRectLayout sLayout;
 				const auto fitted = S2Display::Fit(sRealSize.x, sRealSize.y, sVidSize.x, sVidSize.y);
-				CRectLayout background;
-				background.AddRect(0, 0, sRealSize.x, sRealSize.y, CTRect<float>(0,0,1,1), NGfx::SPixel8888(0,0,0,255));
-				pView->CreateDynamicRects((NDb::CTexture*)0, background, sScreenPosition, sScreenWindow);
+				// Black only around the fitted picture: the movie may be transparent (the loading clock).
+				const NGfx::SPixel8888 black(0,0,0,255);
+				const CTRect<float> tex(0,0,1,1);
+				const float right = fitted.x + fitted.width, bottom = fitted.y + fitted.height;
+				CRectLayout bars;
+				bars.AddRect(0, 0, fitted.x, sRealSize.y, tex, black);                  // left
+				bars.AddRect(0, 0, sRealSize.x, fitted.y, tex, black);                  // top
+				bars.AddRect(right, 0, sRealSize.x - right, sRealSize.y, tex, black);   // right
+				bars.AddRect(0, bottom, sRealSize.x, sRealSize.y - bottom, tex, black); // bottom
+				pView->CreateDynamicRects((NDb::CTexture*)0, bars, sScreenPosition, sScreenWindow);
 				sLayout.AddRect(fitted.x, fitted.y, fitted.width, fitted.height, CTRect<float>(0,0,sVidSize.x,sVidSize.y));
 				pView->CreateDynamicRects( pTexture, sLayout, sScreenPosition, sScreenWindow );
 			}

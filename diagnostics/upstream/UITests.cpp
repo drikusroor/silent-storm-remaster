@@ -16,6 +16,14 @@
 #include "../../Main/PlayerTracker.h"
 #include "../../Main/iMain.h"
 #include "../../Main/iSideMenu.h"
+#include "../../Main/iLoading.h"
+#include "../../Main/Cursor.h"
+#include "../../Main/UIInterface.h"
+#include "../../DBFormat/DataFormat.h"
+#include "../../Main/Gfx.h"
+#include "../../Main/GInit.h"
+#include "../../Game/Platform.h"
+#include "../../Main/DisplayLayout.h"
 #include "../../Main/iHeroMenu.h"
 #include "../../Main/iOptionsMenu.h"
 #include "../../Main/ScreenShot.h"
@@ -550,6 +558,84 @@ static void SideMenuDifficultyMapping(const char* databasePath,const char* resou
     }
 }
 
+// The loading clock is a transparent movie over the splash painting: everything
+// around the clock itself must keep the painting.
+static void LoadingClockBackground(const char* databasePath,const char* resourcePath)
+{
+    NativeDisplayContext cleanup;cleanup.Initialize(databasePath,resourcePath,"Silent Storm loading clock regression");
+    // Build the screen exactly as NGame::InitLoadingScreen does, keeping access to its window.
+    CPtr<NUI::ICursor> cursor=NUI::ICursor::Create(false,CVec2(-1,-1));
+    CObj<NUI::CInterface> ui=new NUI::CInterface(cursor,0);
+    CObj<NUI::CLoadingUI> loading=new NUI::CLoadingUI(NUI::SWindowInfo(ui,NUI::SPoint(0,0),ui->GetSize(),"loading",
+        NUI::STYLE_VISIBLE|NUI::STYLE_ENABLED));
+    NUI::LoadTemplate(loading,NDb::GetUIContainer(0x1a3));
+    loading->ShowWindow(NUI::SWTYPE_SHOW);
+    loading->SetImage(NDb::GetUITexture(0x373));
+    loading->SetProgress(50);
+    auto* clock=loading->GetChildByID("video");
+    Require(clock,"loading template lost its clock control");
+
+    auto frame=[&] {
+        CArray2D<NGfx::SPixel8888> pixels;
+        for(int i=0;i<20;++i) { // the splash texture is loaded by the resource thread
+            MarkNewDGFrame();
+            NGScene::ClearScreen(CVec3(1,0,1));
+            ui->Step(STime(0));
+            ui->Draw(STime(0));
+            if(i<19) NGScene::Flip();
+            S2Platform::Delay(10);
+        }
+        NGfx::MakeScreenShot(&pixels,false);
+        return pixels;
+    };
+    const auto shown=frame();
+    const float scale=S2UI::Scale();
+    const int left=int(std::ceil(clock->GetPosition().x*scale))+1,top=int(std::ceil(clock->GetPosition().y*scale))+1;
+    const int right=int((clock->GetPosition().x+clock->GetSize().x)*scale)-2,bottom=int((clock->GetPosition().y+clock->GetSize().y)*scale)-2;
+    clock->ShowWindow(NUI::SWTYPE_HIDE);
+    const auto painting=frame();
+    Require(left>=0 && top>=0 && right<shown.GetXSize() && bottom<shown.GetYSize() && right-left>8 && bottom-top>8,
+        "loading clock control is not on screen");
+
+    int painted=0,clockPixels=0;
+    auto differs=[&](int x,int y) {
+        const auto a=shown[y][x],b=painting[y][x];
+        return std::abs(a.r-b.r)>2 || std::abs(a.g-b.g)>2 || std::abs(a.b-b.b)>2;
+    };
+    for(int y:{top,bottom}) for(int x:{left,right}) {
+        const auto below=painting[y][x],above=shown[y][x];
+        std::printf("loading clock corner %d,%d: painting=%d,%d,%d shown=%d,%d,%d\n",x,y,below.r,below.g,below.b,above.r,above.g,above.b);
+        painted+=below.r+below.g+below.b>30;
+    }
+    for(int y=top;y<=bottom;++y) for(int x=left;x<=right;++x) clockPixels+=differs(x,y);
+    std::fflush(stdout);
+    Require(painted,"the splash painting under the loading clock is not visible, so the check proves nothing");
+    Require(clockPixels>(right-left)*(bottom-top)/10,"the loading clock was not drawn");
+    for(int y:{top,bottom}) for(int x:{left,right})
+        Require(!differs(x,y),"the loading clock paints over the splash painting outside the clock");
+
+    // Outside the fitted picture a movie control stays black: left and right of the
+    // square clock and above and below the wide intro in a 4:3 control.
+    loading->ShowWindow(NUI::SWTYPE_HIDE);
+    struct Movie {const char* path;bool sideBars;};
+    for(const auto movie:{Movie{"./res/video/loading.bik",true},Movie{"./res/video/intro.bik",false}}) {
+        CObj<NUI::CVideoPlayer> player=new NUI::CVideoPlayer(NUI::SWindowInfo(ui,NUI::SPoint(0,0),NUI::SPoint(1024,768),"movie",
+            NUI::STYLE_VISIBLE|NUI::STYLE_ENABLED));
+        player->Set(movie.path,NUI::CVideoPlayer::PLAY_NO_TIME_UPDATE);
+        player->Play(false);
+        player->SetFrame(2);
+        const auto picture=frame();
+        const int width=int(1024*scale),height=int(768*scale);
+        auto color=[&](int x,int y) {const auto p=picture[y][x];return int(p.r)<<16|int(p.g)<<8|int(p.b);};
+        if(movie.sideBars) {
+            Require(!color(2,height/2) && !color(width-3,height/2),"the movie lost its black bars at the sides");
+            Require(color(width/8+2,2)==0xff00ff,"the transparent part of the movie is painted over");
+        } else
+            Require(!color(width/2,2) && !color(width/2,height-3),"the movie lost its black bars above and below");
+        player->ShowWindow(NUI::SWTYPE_HIDE);
+    }
+}
+
 static void OptionsPenCursor(const char* databasePath,const char* resourcePath)
 {
     Require(std::getenv("S2_USER_DATA_DIR"),"options cursor fixture requires isolated user data");
@@ -612,6 +698,10 @@ S2_TEST(NativeSideMenuSelectedStyle, Game().InGameDirectory().UserProfile().Labe
 S2_TEST(NativeSideMenuDifficultyMapping, Game().InGameDirectory().UserProfile().Label("extended").Label("native-display"))
 {
     SideMenuDifficultyMapping(t.Database(),t.Resources());
+}
+S2_TEST(NativeLoadingClockBackground, Game().InGameDirectory().UserProfile().Label("native-display"))
+{
+    LoadingClockBackground(t.Database(),t.Resources());
 }
 S2_TEST(NativeOptionsPenCursor, Game().InGameDirectory().UserProfile().Label("extended").Label("native-display"))
 {
