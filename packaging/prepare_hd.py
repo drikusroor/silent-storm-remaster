@@ -254,7 +254,7 @@ def install_latest(game_dir, extractor=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--game-dir', type=Path, help='download and install the latest HD release here')
-    parser.add_argument('--index', type=Path, default=ROOT / 'data/hd-runtime/hd-v0.2-index.json')
+    parser.add_argument('--index', type=Path, default=ROOT / 'data/hd-runtime/hd-v0.3-index.json')
     parser.add_argument('--cache', type=Path, default=ROOT / 'data/res-hd')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--sevenzip')

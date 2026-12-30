@@ -16,19 +16,18 @@
 
 ## HD-пак
 
-1. Подготовьте утверждённые текстуры по [инструкции по восстановлению исходников](hd-authoring.md). Установите Python 3.11+, Pillow и 7-Zip.
+1. Для HD v0.3 возьмите проверенный пак v0.2 и одобренные исправления. Поместите текстуры и спрайты кустов в `../approved/res-hd/Textures`, карты высот в `../approved/res-hd/relief`, а отчёты `build_quality.py` и `bush_sprites.py` в `../approved`. Скрипт проверит контрольные суммы высот и цвета, оба ключа каждой текстуры и итоговые архивы. Исходные данные игры и базовый пак сохранятся. Установите Python 3.11+, Pillow, NumPy, SciPy и 7-Zip.
 2. Выполните команды из корня репозитория. Используйте новую папку для сборки и замените `vNEXT` будущей версией.
 
 ```powershell
-python assets/terrain-hd/build_pack.py --output ../hd-release-stage/res-hd
-python assets/terrain-hd/validate_pack.py --pack ../hd-release-stage/res-hd --no-update-queue
+python assets/terrain-hd/build_hd_update.py --base ../hd-v0.2/res-hd --layer ../approved/res-hd --quality ../approved/quality.json --bush ../approved/bush-audit.json --output ../hd-release-stage/res-hd
 Copy-Item LICENSE.md ../hd-release-stage/HD-LICENSE.md
 Set-Location ../hd-release-stage
 7z a -t7z -mx=9 -m0=Delta:4 -m1=LZMA2:d=1024m:fb=273:mf=bt4:mc=1024 -ms=on -mmt=2 -mtm=off -v1900m silent-storm-hd-vNEXT.7z 'res-hd/Textures*.res' res-hd/manifest.json HD-LICENSE.md
 7z t silent-storm-hd-vNEXT.7z.001
 ```
 
-3. Создайте индекс `hd-vNEXT-index.json` по [примеру формата](../data/hd-runtime/hd-v0.2-index.json). Укажите тег, имена и размеры томов, SHA-256 томов, манифеста и файлов `res-hd`. Сверьте контрольные суммы с распакованным архивом и подготовьте `SHA256SUMS`.
+3. Создайте индекс `hd-vNEXT-index.json` по [примеру формата](../data/hd-runtime/hd-v0.3-index.json). Укажите тег, имена и размеры томов, SHA-256 томов, манифеста и файлов `res-hd`. Сверьте контрольные суммы с распакованным архивом и подготовьте `SHA256SUMS`.
 4. Создайте черновик с тегом `hd-vNEXT` в `mrartanis/silent-storm-remaster`. Загрузите все тома, индекс, лицензию и `SHA256SUMS`. Опубликуйте стабильный релиз с `--latest=false`, чтобы ссылка на последний релиз вела к движку.
 5. После публикации обновите индекс, `HD-LICENSE.md` и `SHA256SUMS` в `data/hd-runtime`, закрепите имя индекса в `packaging/prepare_hd.py` и `.github/workflows/hd-storage.yml`. Проверьте подготовку кеша из чистой копии. Тома храните только в GitHub Releases.
 

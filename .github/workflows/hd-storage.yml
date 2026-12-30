@@ -63,7 +63,7 @@ jobs:
           python3 - <<'PY'
           import json, subprocess
           from pathlib import Path
-          index = json.loads(Path('data/hd-runtime/hd-v0.2-index.json').read_text())
+          index = json.loads(Path('data/hd-runtime/hd-v0.3-index.json').read_text())
           report = {'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD']).decode().strip(),
                     'release': index['release'], 'manifest_sha256': index['manifestSha256'],
                     'native_archives': index['nativeArchiveCount'], 'native_bytes': index['nativeBytes'],

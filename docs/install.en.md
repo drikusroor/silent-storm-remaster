@@ -31,7 +31,7 @@ py -3 prepare_hd.py --game-dir .
 
 On Linux and macOS, use `python3 prepare_hd.py --game-dir .`. The script finds the latest stable HD release, downloads every volume, verifies the checksums, and installs `res-hd`. Use **HD Textures** in the game's graphics settings to switch texture sets.
 
-HD v0.3 fixes textures on steps, masonry and plants. Engine v0.7.1 displays the updated textures. Surface relief, wheel ruts, extra grass and canopy lighting require a desktop build with HD v0.3 support. These effects follow the **HD Textures** setting and are disabled on Android.
+**Engine v0.8 requires [HD pack v0.3](https://github.com/mrartanis/silent-storm-remaster/releases/tag/hd-v0.3) for HD mode.** If you have v0.2, update the pack along with the engine. Surface relief, wheel ruts, extra grass and canopy lighting follow the **HD Textures** setting. You can play with original textures without installing the pack.
 
 ## Updates and saves
 
