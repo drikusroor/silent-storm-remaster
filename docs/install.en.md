@@ -31,7 +31,7 @@ py -3 prepare_hd.py --game-dir .
 
 On Linux and macOS, use `python3 prepare_hd.py --game-dir .`. The script finds the latest stable HD release, downloads every volume, verifies the checksums, and installs `res-hd`. Use **HD Textures** in the game's graphics settings to switch texture sets.
 
-**Engine v0.8 requires [HD pack v0.3](https://github.com/mrartanis/silent-storm-remaster/releases/tag/hd-v0.3) for HD mode.** If you have v0.2, update the pack along with the engine. Surface relief, wheel ruts, extra grass and canopy lighting follow the **HD Textures** setting. You can play with original textures without installing the pack.
+**Engine versions v0.8 and v0.8.1 require [HD pack v0.3](https://github.com/mrartanis/silent-storm-remaster/releases/tag/hd-v0.3) for HD mode.** If you have v0.2, update the pack along with the engine. Surface relief, wheel ruts, extra grass and canopy lighting follow the **HD Textures** setting. You can play with original textures without installing the pack.
 
 ## Updates and saves
 
@@ -66,4 +66,6 @@ zooms. The reference shows
 current bindings; if F1 already has another assignment, open it with the
 **Keyboard reference…** button in Convenience settings.
 
-Use the graphics settings to change resolution, window mode, anti-aliasing, and VSync. Open **Display and Interface** to change UI scaling and vector font settings.
+Starting with v0.8.1, new profiles start with FXAA and anisotropic filtering set to **Maximum** (up to 16×). Updating preserves your choices. To apply the new defaults to an existing profile, restore the defaults in the graphics settings.
+
+You can also change the resolution, window mode, and VSync there. Open **Display and Interface** to change UI scaling and vector font settings.

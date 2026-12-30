@@ -16,6 +16,8 @@
 #include "../../Main/BgfxBackend.h"
 #include "../../Main/Relief.h"
 #include "../../Main/GrassDetail.h"
+#include "../../Main/GGrass.h"
+#include "../../Main/GResource.h"
 #include "../../Main/CrownNormals.h"
 #include "../../Main/GParticleInfo.h"
 #include <array>
@@ -289,6 +291,24 @@ S2_TEST(GrassDetailZoomAndSeed)
     }
     auto before=rng, after=GlobalGameRandom();
     Require(before.Get()==after.Get(), "visual density advanced the game generator");
+}
+S2_TEST(GrassRefreshOnHDToggle)
+{
+    // Exercise the real sector dependencies without tracing a world or loading art.
+    struct Sector : NGScene::CGrassPosCalcer {
+        explicit Sector(CTerrainInfoHolder* terrain) : CGrassPosCalcer(0,0,0,nullptr,terrain,nullptr) {}
+        void Recalc() override {}
+    };
+    CObj<CTerrainInfoHolder> terrain = new CTerrainInfoHolder;
+    CObj<Sector> sector = new Sector(terrain);
+    CDGPtr<NGScene::CGrassPosCalcer> view(sector.GetPtr());
+    auto refresh = [&] { MarkNewDGFrame(); return view.Refresh(); };
+    NGScene::SetHDTexturesEnabled(false);
+    Require(refresh() && !refresh(), "static grass sector was not cached");
+    NGScene::SetHDTexturesEnabled(true);
+    Require(refresh() && !refresh(), "enabling HD did not rebuild the visible grass sector once");
+    NGScene::SetHDTexturesEnabled(false);
+    Require(refresh() && !refresh(), "disabling HD left the grass sector unchanged");
 }
 S2_TEST(GrassProjection)
 {

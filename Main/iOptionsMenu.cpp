@@ -495,11 +495,11 @@ void CVideoOptionsUI::UpdateFromConfig()
 #else
 	const int scale=NGlobal::GetVar("android_render_scale",100).GetInt();
 	select(pRenderScale,scale==75 || scale==50 ? scale : 100);
-	select(pGraphics,Clamp(NGlobal::GetVar("android_graphics",0).GetInt(),0,3));
+	select(pGraphics,Clamp(NGlobal::GetVar("android_graphics",NGScene::DEFAULT_ANDROID_GRAPHICS).GetInt(),0,3));
 #endif
-	select(pAnisotropicLevel,NGlobal::GetVar("gfx_anisotropic_filter",1).GetInt()>1?16:1);
+	select(pAnisotropicLevel,NGlobal::GetVar("gfx_anisotropic_filter",NGScene::DEFAULT_ANISOTROPY).GetInt()>1?16:1);
 	select(pVSync,NGlobal::GetVar("gfx_vsync",1).GetInt()!=0);
-	select(pAntialiasing,NGlobal::GetVar(antialiasingVar,0).GetInt()==1?1:0);
+	select(pAntialiasing,NGlobal::GetVar(antialiasingVar,NGScene::DEFAULT_ANTIALIASING).GetInt()==1?1:0);
 	select(pShowFPS,NGlobal::GetVar("gfx_show_fps",0).GetInt()!=0);
 	configInitialized=true;
 	bIgnoreNotify=previous;
@@ -562,9 +562,9 @@ bool CVideoOptionsUI::ProcessMessage(const SEvent& event)
 			if(bIgnoreNotify) return true;
 			bIgnoreNotify=true;
 #if defined(__ANDROID__)
-			const int oldAA=NGlobal::GetVar(antialiasingVar,0).GetInt();
+			const int oldAA=NGlobal::GetVar(antialiasingVar,NGScene::DEFAULT_ANTIALIASING).GetInt();
 			const int oldScale=NGlobal::GetVar("android_render_scale",100).GetInt();
-			const int oldGraphics=NGlobal::GetVar("android_graphics",0).GetInt();
+			const int oldGraphics=NGlobal::GetVar("android_graphics",NGScene::DEFAULT_ANDROID_GRAPHICS).GetInt();
 #endif
 			if(event.szID=="default")
 			{
@@ -619,9 +619,9 @@ bool CVideoOptionsUI::ProcessMessage(const SEvent& event)
 			else if(IsValid(pGraphics) && event.szID==pGraphics->GetWindowID())
 				NGlobal::SetVar("android_graphics",pGraphics->GetSelectedItem());
 			// Shadows change the render targets, so the graphics level needs a mode reset too.
-			if((oldAA!=NGlobal::GetVar(antialiasingVar,0).GetInt() ||
+			if((oldAA!=NGlobal::GetVar(antialiasingVar,NGScene::DEFAULT_ANTIALIASING).GetInt() ||
 				oldScale!=NGlobal::GetVar("android_render_scale",100).GetInt() ||
-				oldGraphics!=NGlobal::GetVar("android_graphics",0).GetInt()) && !NGScene::SetModeFromConfig(false))
+				oldGraphics!=NGlobal::GetVar("android_graphics",NGScene::DEFAULT_ANDROID_GRAPHICS).GetInt()) && !NGScene::SetModeFromConfig(false))
 			{
 				NGlobal::SetVar(antialiasingVar,oldAA);
 				NGlobal::SetVar("android_render_scale",oldScale);

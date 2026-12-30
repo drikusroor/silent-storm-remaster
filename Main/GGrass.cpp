@@ -23,7 +23,11 @@ const int N_SAMPLES_PER_TILE = 4;//16;
 bool CGrassPosCalcer::NeedUpdate() 
 { 
 	bool bUpd = IsValid( pSectorUpdate ) ? pSectorUpdate.Refresh() : false;
-	return pInfo.Refresh() || bUpd;
+	// A sector first visited with HD off has no additional shoots yet.
+	const unsigned revision = GetTextureResourceRevision();
+	const bool changed = revision != resourceRevision;
+	resourceRevision = revision;
+	return pInfo.Refresh() || bUpd || changed;
 }
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 void CGrassPosCalcer::Recalc()

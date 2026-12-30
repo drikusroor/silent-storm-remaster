@@ -31,7 +31,7 @@ These conveniences are based on ideas from [Gunnarguy's Silent-Storm-Mac](https:
 
 ![The same view of the street with original textures on the left and HD v0.3 with parallax on the right](assets/screenshots/cobbles-comparison.jpg)
 
-Engine **v0.8** requires **[HD pack v0.3](https://github.com/mrartanis/silent-storm-remaster/releases/tag/hd-v0.3)** for HD mode. Update both through the launcher. You can play with original textures without the pack.
+Engine versions **v0.8 and v0.8.1** require **[HD pack v0.3](https://github.com/mrartanis/silent-storm-remaster/releases/tag/hd-v0.3)** for HD mode. If you already have this pack, update only the engine in the launcher. You can play with original textures without the pack.
 
 ## Releases
 

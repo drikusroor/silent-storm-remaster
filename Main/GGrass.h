@@ -28,6 +28,7 @@ public:
 class CGrassPosCalcer: public CPtrFuncBase<CGrassPosition>
 {
 	OBJECT_BASIC_METHODS( CGrassPosCalcer );
+	unsigned resourceRevision = 0; // Runtime only, like the extra shoots.
 	ZDATA
 	int nX, nY, nOriginLayer;
 	CPtr<NAI::IAIMap> pAIMap;

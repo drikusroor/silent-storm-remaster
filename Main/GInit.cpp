@@ -55,7 +55,7 @@ bool SetModeFromConfig( bool bRecreate )
 	// without shadows, 3 matches the desktop. Shadow map size grows with it.
 	static const struct { EConfigValue speed, lighting; int depthTexture; } graphics[] = {
 		{ CV_VHIGH, CV_MED, 512 }, { CV_HIGH, CV_MED, 512 }, { CV_MED, CV_MED, 1024 }, { CV_LOW, CV_VHIGH, 2048 } };
-	const auto& level = graphics[Clamp( NGlobal::GetVar( "android_graphics", 0 ).GetInt(), 0, 3 )];
+	const auto& level = graphics[Clamp( NGlobal::GetVar( "android_graphics", DEFAULT_ANDROID_GRAPHICS ).GetInt(), 0, 3 )];
 	SetSpeedMode( level.speed );
 	SetTextureMode( CV_MED );
 	SetLightingQualityMode( level.lighting );
@@ -194,9 +194,9 @@ START_REGISTER(GInit)
 	REGISTER_CMD( "gfx_recreate", CommandGfxRecreate )
 	REGISTER_VAR( "gfx_resolution", 0, 1024, true )
 #if defined(__ANDROID__)
-	REGISTER_VAR( "android_msaa", 0, 0, true )
+	REGISTER_VAR( "android_msaa", 0, DEFAULT_ANTIALIASING, true )
 	REGISTER_VAR( "android_render_scale", 0, 100, true )
-	REGISTER_VAR( "android_graphics", 0, 0, true )
+	REGISTER_VAR( "android_graphics", 0, DEFAULT_ANDROID_GRAPHICS, true )
 #else
 	REGISTER_VAR( "gfx_hd_textures", HDTexturesHandler, 1, true )
 #endif

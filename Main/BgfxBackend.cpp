@@ -5,6 +5,7 @@
 #undef for
 #include "IndexBounds.h"
 #include "BgfxBackend.h"
+#include "GInit.h"
 #include "Relief.h"
 #include "GfxShaders.h"
 #include "GfxShadersDescr.h"
@@ -71,7 +72,7 @@ std::function<void()> drawBarrier;
 uint32_t DisplayResetFlags() {
   uint32_t flags = BGFX_RESET_NONE;
   if (NGlobal::GetVar("gfx_vsync", 1).GetInt()) flags |= BGFX_RESET_VSYNC;
-  if (NGlobal::GetVar("gfx_anisotropic_filter", 1).GetInt() > 1) flags |= BGFX_RESET_MAXANISOTROPY;
+  if (NGlobal::GetVar("gfx_anisotropic_filter", NGScene::DEFAULT_ANISOTROPY).GetInt() > 1) flags |= BGFX_RESET_MAXANISOTROPY;
   return flags;
 }
 bgfx::TextureFormat::Enum TextureFormat(D3DFORMAT format) {
@@ -820,7 +821,7 @@ struct BgfxDevice::Impl {
     ++frameLoad.draws;frameLoad.uniformBytes+=16*(1+96+8+1+2);splitUniformBytes+=16*(1+96+8+1+2);
     float alpha[4]={states[D3DRS_ALPHAREF]/255.0f,float(states[D3DRS_ALPHATESTENABLE]),float(states[D3DRS_ALPHAFUNC]),0};
     bgfx::setUniform(uAlpha,alpha);bgfx::setUniform(uProjection,projection,2);
-    const bool anisotropy=NGlobal::GetVar("gfx_anisotropic_filter",1).GetInt()>1;
+    const bool anisotropy=NGlobal::GetVar("gfx_anisotropic_filter",NGScene::DEFAULT_ANISOTROPY).GetInt()>1;
     for(unsigned i=0;i<8;++i) if(textures[i]) {
       uint32_t flags=0;
       if(sampler[i][D3DSAMP_ADDRESSU]==D3DTADDRESS_CLAMP)flags|=BGFX_SAMPLER_U_CLAMP;
@@ -983,7 +984,7 @@ bool BgfxDevice::Resize(unsigned w,unsigned h) {
     uint64_t targetFlags = BGFX_TEXTURE_RT;
     uint64_t depthFlags = BGFX_TEXTURE_RT;
 #if defined(__ANDROID__)
-    if(NGlobal::GetVar("android_msaa",0).GetInt() != 0) {
+    if(NGlobal::GetVar("android_msaa",NGScene::DEFAULT_ANTIALIASING).GetInt() != 0) {
       targetFlags = BGFX_TEXTURE_RT_MSAA_X4;
       depthFlags = BGFX_TEXTURE_RT_MSAA_X4 | BGFX_TEXTURE_RT_WRITE_ONLY;
     }
@@ -1070,7 +1071,7 @@ void BgfxDevice::FlushOcclusionQueries() {
 }
 unsigned BgfxDevice::PresentationResetFlags() const {return impl->resetFlags;}
 void BgfxDevice::ApplySceneAntialiasing() {
-  if(!Healthy() || NGlobal::GetVar("gfx_antialiasing",0).GetInt()!=1)return;
+  if(!Healthy() || NGlobal::GetVar("gfx_antialiasing",NGScene::DEFAULT_ANTIALIASING).GetInt()!=1)return;
   try {
     impl->FlushDraw();
     if(impl->nextView+2>2045)throw std::runtime_error("Scene antialiasing exceeded ordered render-pass limit");

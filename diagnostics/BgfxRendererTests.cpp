@@ -253,6 +253,13 @@ bool SpriteAtlasCoverage() {
 }
 int RunGraphicsOptions() {
   if(NGlobal::GetVar("gfx_hd_textures",0).GetInt()!=1 || !NGScene::HDTexturesEnabled())return 181;
+  const auto desktopDefaults=[] {
+    return NGlobal::GetVar("gfx_antialiasing",-1).GetInt()==1 &&
+           NGlobal::GetVar("gfx_anisotropic_filter",-1).GetInt()==16;
+  };
+  if(!desktopDefaults())return 186;
+  NGlobal::SetVar("gfx_antialiasing",0);
+  NGlobal::SetVar("gfx_anisotropic_filter",1);
   // Existing profiles must not retain the removed low-quality presets.
   NGlobal::SetVar("gfx_resolution",wstring(L"1024x768"));
   NGlobal::SetVar("gfx_fullscreen",0);
@@ -275,6 +282,12 @@ int RunGraphicsOptions() {
     if(NGScene::HDTexturesEnabled() || NGScene::GetTextureResourceRevision()!=hdRevision+1 ||
        !cache || cache->GetXSize()!=1024 || cache->GetNumMipLevels()!=4)return 182; }
   NGlobal::SetVar("gfx_hd_textures",1);
+  // Switching the pack must preserve independent user choices. Reset restores the defaults.
+  if(NGlobal::GetVar("gfx_antialiasing",-1).GetInt()!=0 ||
+     NGlobal::GetVar("gfx_anisotropic_filter",-1).GetInt()!=1)return 187;
+  NGlobal::ResetVar("gfx_antialiasing");
+  NGlobal::ResetVar("gfx_anisotropic_filter");
+  if(!desktopDefaults())return 188;
   // The setting can stay enabled after uninstalling the HD pack. Retain the
   // original atlas until an HD directory is actually registered.
   { CDynamicCast<NGfx::I2DBuffer> cache(NGfx::GetTransparentTextureCache());

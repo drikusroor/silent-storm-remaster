@@ -17,6 +17,10 @@ Use an ARM64 phone or tablet with Android 9 or later and Vulkan support. The gam
 
 Saves and settings are stored in the `user` subfolder of the data folder, so reinstalling or updating the app keeps them. For [multiplayer](multiplayer.en.md), copy `network-version.txt` from the desktop archive of the same release into the data folder.
 
+## Graphics
+
+Starting with v0.8.1, new profiles start on **Low** with shadows and decals enabled at 100% render scale. MSAA and anisotropic filtering are off. Updating preserves your settings. If the game runs slowly, select **Very low** to disable shadows and decals.
+
 ## Controls
 
 - Tap a target to select it. Press and hold on the map to open the context menu.

@@ -6,6 +6,7 @@
 #include "../MiscDll/Commands.h"
 #include "../FileIO/BasicChunk1.h"
 #include "Gfx.h"
+#include "GInit.h"
 #include "VectorFonts.h"
 #include "GfxInternal.h"
 #include "GfxBuffersInternal.h"
@@ -18,7 +19,7 @@ D3DCAPS9 devCaps{};
 bool bHardwareVP = false, bHardwarePixelShaders = false, bHardwarePixelShaders14 = false;
 bool bTnLDevice = false, bNVHackNP2 = false, bBanNP2 = false;
 bool bBan32BitIndices = true, bStaticNooverwrite = true, bNoCubeMapMipLevels = false;
-int nUseAnisotropy = 1, nVCacheSize = 10;
+int nUseAnisotropy = NGScene::DEFAULT_ANISOTROPY, nVCacheSize = 10;
 static HWND windowHandle;
 static SVideoMode videoMode;
 static bool initialized = false, gammaEnabled = false;
@@ -160,9 +161,9 @@ void Done3D() {
 START_REGISTER(Gfx)
   REGISTER_VAR("gfx_tnl_mode", 0, 0, true)
   REGISTER_VAR("gfx_gamma", 0, 1, true)
-  REGISTER_VAR_EX("gfx_anisotropic_filter", NGlobal::VarIntHandler, &nUseAnisotropy, 1, true)
+  REGISTER_VAR_EX("gfx_anisotropic_filter", NGlobal::VarIntHandler, &nUseAnisotropy, NGScene::DEFAULT_ANISOTROPY, true)
   REGISTER_VAR("gfx_vsync", 0, 1, true)
-  REGISTER_VAR("gfx_antialiasing", 0, 0, true) // 0 = off, 1 = FXAA on the 3D scene before UI.
+  REGISTER_VAR("gfx_antialiasing", 0, NGScene::DEFAULT_ANTIALIASING, true) // FXAA on the 3D scene before UI.
   REGISTER_VAR_EX("gfx_validate", NGlobal::VarBoolHandler, &bDoValidateDevice, 0, true)
 FINISH_REGISTER
 }
