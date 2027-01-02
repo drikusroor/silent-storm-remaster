@@ -99,7 +99,7 @@ private:
 #endif
 	NInput::CBind bindStartOfTurn, bindEndOfTurn, bindNextEnemy, bindNextEnemyShipped;
 	NInput::CBind bindSaveMenu, bindLoadMenu, bindQuickSave;
-	NInput::CBind bindFocusUnit, bindAddFloor, bindSubFloor;
+	NInput::CBind bindFocusUnit, bindSelectAllUnits, bindAddFloor, bindSubFloor;
 
 	NInput::CBind bindCancel, bindCancelAction, bindContinue, bindPause, bindMainMenu, bindCluesMenu, bindObjectivesMenu, bindGameMenu, bindEndMission;
 	NInput::CBind bindHero1, bindHero2, bindHero3, bindHero4, bindHero5, bindHero6, bindHero7, bindSelPrev, bindSelNext;

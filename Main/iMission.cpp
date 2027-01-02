@@ -182,7 +182,7 @@ CMission::CMission():
 	bindMove( "move" ), bindAttack( "attack" ), bindSetMine( "setmine" ), bindSetTrap( "settrap" ), bindFirstAid( "firstaid" ), bindDropCorpse( "dropcorpse" ), bindExitPK( "exitpk" ), bindRotate( "unit_rotate" ), bindUseTool( "usetool" ), bindModifier( "modifier" ),
 	bindSnipeAttack( "snipe_attack" ), bindCollect1AP( "collectap_1ap" ), bindCollect10AP( "collectap_10ap" ), bindCollectMaxAP( "collectap_max" ), bindCollectAllAP( "collectap_all" ),
 	bindNormalPose( "pose_normal" ), bindCrawlPose( "pose_crawl" ), bindCrouchPose( "pose_crouch" ), bindRunPose( "pose_run" ), bindStrafe( "pose_strafe" ), bindHide( "hide" ),
-	bindFocusUnit( "focus_unit" ), bindAddFloor("next_floor"), bindSubFloor("prev_floor"),
+	bindFocusUnit( "focus_unit" ), bindSelectAllUnits( "select_all_units" ), bindAddFloor("next_floor"), bindSubFloor("prev_floor"),
 	bindShadows("toggle_shadows"), bindFog("toggle_fog"), bindHSR("toggle_hsr"), 
 	// The original executable listens for next_enemy, but its input.cfg binds N to nextenemy.
 	bindNextEnemy( "next_enemy" ), bindNextEnemyShipped( "nextenemy" ), bindCheatTeleport( "cheat_teleport" ),bindExplode( "explode" ), bindShowAI( "showai" ), bindRPGStats( "rpg_stats" ), bindShowSchema( "viewSchema" ), bindShowParticles("switch_particles"), bindCheckBuildings( "checkStability" ),
@@ -2186,6 +2186,8 @@ bool CMission::ProcessEvent( const NInput::SEvent &sEvent )
 				FocusCameraOnUnit( (*iUnit)->GetUnit() );
 		}
 	}
+	else if ( bindSelectAllUnits.ProcessEvent( sEvent ) )
+		GetActivePlayer()->SelectAll();
 
 
 //// Some special binds

@@ -293,6 +293,7 @@ public:
 	virtual void Select( NWorld::CUnit *pUnit, bool bAdditive = false ) = 0;
 	virtual void SelectNext() = 0;
 	virtual void SelectPrev() = 0;
+	virtual void SelectAll() = 0;
 
 	virtual void Activate() = 0;
 	virtual void Deactivate() = 0;

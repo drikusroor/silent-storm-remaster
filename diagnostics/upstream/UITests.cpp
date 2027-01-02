@@ -34,6 +34,10 @@
 #include "../../Main/iNetworkMenu.h"
 #include "../../Main/NetworkMatch.h"
 #include "../../DBFormat/RemasterStrings.h"
+#include "../../Main/iLoading.h"
+#include "../../Game/Platform.h"
+#include <SDL3/SDL.h>
+#include <filesystem>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -583,6 +587,70 @@ static void OptionsPenCursor(const char* databasePath,const char* resourcePath)
         Require(!NMainLoop::HaveInterfaceCommand(),"options cursor fixture left a queued interface transition");
     }
 }
+
+// The shipped input.cfg binds "=" to "select_all_units"; press it through the native input queue.
+static void SelectAllUnitsKey(const char* databasePath,const char* resourcePath,bool turnBased)
+{
+    NativeDisplayContext cleanup;cleanup.Initialize(databasePath,resourcePath,"Silent Storm select all soldiers");
+    Require(NInput::InitInput(true),"select-all fixture requires native input");
+    struct InputCleanup { ~InputCleanup() { NMainLoop::DoneInterface(); NInput::DoneInput(); } } inputCleanup;
+    NGlobal::LoadConfig((std::filesystem::path(databasePath).parent_path()/"cfg/input.cfg").string());
+    NGame::InitLoadingScreen();
+    CObj<NRPG::CGlobalGame> game=NRPG::CreateGlobalGame(-1);
+    game->players.push_back(NRPG::CreateGlobalPlayer());
+    CObj<NGame::CICBeginMission> enter=new NGame::CICBeginMission(
+        NDb::GetTemplVariant(810)->pTemplate->GetRecordID(),810,vector<string>(),game);
+    enter->Exec();
+    CObj<NGame::CMission> mission=dynamic_cast<NGame::CMission*>(NMainLoop::GetCurrentInterfaceForHarness());
+    Require(mission,"select-all fixture did not open a tactical mission");
+    while(NMainLoop::HaveInterfaceCommand())
+        CObj<NMainLoop::CInterfaceCommand> pending=NMainLoop::TakeInterfaceCommandForHarness();
+    auto* world=dynamic_cast<NWorld::CWorld*>(mission->GetWorld());
+    auto* player=mission->GetActivePlayer();
+    auto* owner=dynamic_cast<NWorld::CPlayer*>(player->GetPlayer());
+    if(turnBased)world->GivePlayerTurn(owner);
+    else {
+        // Real time returns once nobody is left to fight.
+        list<CPtr<NWorld::CUnitServer>> others;
+        world->GetAllUnits(&others);
+        for(auto unit:others)if(unit && unit->GetPlayer()!=owner && unit->CanFight())unit->MakeUnconscious(VNULL3,true,false);
+        world->EndOfTurn();
+    }
+    player->Update(true);
+    vector<CPtr<NGame::IUnitTracker>> party;
+    player->GetUnits(&party);
+    Require(party.size()==3,"select-all fixture lacks its party of three");
+    Require(mission->IsRealTime()!=turnBased && mission->IsPlayerTurn(),"select-all fixture is in the wrong combat mode");
+    // In turn-based combat only the units of the current turn (or interrupt) are active.
+    struct TurnAccess : NWorld::CWorld { using NWorld::CWorld::MakeUnitInactive; };
+    if(turnBased)(world->*&TurnAccess::MakeUnitInactive)(dynamic_cast<NWorld::CUnitServer*>(party[2]->GetUnit()));
+    player->Update(true);
+    Require(party[0]->IsActive() && party[1]->IsActive() && party[2]->IsActive()!=turnBased,
+        "select-all fixture has the wrong active soldiers");
+    auto press=[&](SDL_Scancode scan) {
+        for(bool down:{true,false}) {
+            SDL_Event event{};event.type=down?SDL_EVENT_KEY_DOWN:SDL_EVENT_KEY_UP;
+            event.key.windowID=SDL_GetWindowID(S2Platform::Window());event.key.scancode=scan;event.key.down=down;
+            Require(SDL_PushEvent(&event),"select-all fixture could not queue a native key");
+            NInput::SetSection("game");
+            S2Platform::PumpEvents();NInput::PumpMessages(true,true);
+            NInput::SEvent input;while(NInput::GetEvent(&input))mission->ProcessEvent(input);
+        }
+    };
+    auto selection=[&]() {
+        int mask=0;
+        for(int i=0;i<party.size();++i)mask|=party[i]->IsSelected()<<i;
+        return mask;
+    };
+    mission->Select(party[1]->GetUnit());
+    Require(selection()==2,"select-all fixture could not select one soldier");
+    press(SDL_SCANCODE_EQUALS);
+    std::printf("select all soldiers: turnBased=%d selection=%d\n",int(turnBased),selection());
+    std::fflush(stdout);
+    Require(selection()==(turnBased?3:7),"the = key did not select every active soldier and only those");
+    press(SDL_SCANCODE_1);
+    Require(selection()==1,"the 1 key did not return the selection to the first soldier");
+}
 }
 
 S2_TEST(UpstreamActorAckFailedSelfTreatment, Game()) { ActorAcknowledgement(t.Database(), t.Resources(), 85); }
@@ -616,5 +684,9 @@ S2_TEST(NativeSideMenuDifficultyMapping, Game().InGameDirectory().UserProfile().
 S2_TEST(NativeOptionsPenCursor, Game().InGameDirectory().UserProfile().Label("extended").Label("native-display"))
 {
     OptionsPenCursor(t.Database(),t.Resources());
+}
+S2_TEST_CASES(NativeSelectAllUnitsKey, 0, 1, Game().InGameDirectory().UserProfile().Label("extended").Label("native-display").Timeout(120))
+{
+    SelectAllUnitsKey(t.Database(), t.Resources(), t.Case() != 0);
 }
 }
