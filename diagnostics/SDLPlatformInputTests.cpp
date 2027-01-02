@@ -172,6 +172,25 @@ int main(int argc, char** argv)
         messages[1].nAction == 4 && messages[1].nParam == -4 &&
         messages[2].nAction == 8 && messages[2].nParam == 120, "relative axes and legacy wheel scale");
 
+  // The binds divide the raw value by the control's granularity, so one detent
+  // must count once. 160 is the wheel coefficient of the original input.cfg.
+  NInput::CBind zoom("sdl_test_zoom");
+  NGlobal::ProcessCommand(L"bind -sdl_test_zoom 'MOUSE_AXIS_Z'");
+  NGlobal::ProcessCommand(L"bindconfigure MOUSE_AXIS_Z 160");
+  NInput::UpdateBinds();
+  auto wheelDelta = [&](float detents) {
+    wheel.wheel.y = detents; Send(wheel); Pump();
+    NInput::SEvent bound{};
+    while (NInput::GetEvent(&bound)) zoom.ProcessEvent(bound);
+    zoom.ProcessEvent(bound); // The closing time event carries the delta, as in iMain.
+    return zoom.GetDelta();
+  };
+  const float detent = wheelDelta(1);
+  if (std::fabs(detent + 0.16f) > 1e-4f) std::fprintf(stderr, "wheel detent delta: %g\n", detent);
+  Check(std::fabs(detent + 0.16f) <= 1e-4f, "one wheel detent counts once in binds");
+  Check(std::fabs(wheelDelta(-.5f) - 0.08f) <= 1e-4f, "fractional wheel motion stays proportional");
+  NGlobal::ProcessCommand(L"unbind sdl_test_zoom");
+
   // Exercise real CBind chord state and its release path, not a mock translator.
   NInput::CBind quit("sdl_test_quit");
   NGlobal::ProcessCommand(L"bind sdl_test_quit 'LCTRL' + 'Q'");
