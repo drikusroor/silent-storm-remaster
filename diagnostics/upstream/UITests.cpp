@@ -600,11 +600,11 @@ static void LoadingClockBackground(const char* databasePath,const char* resource
     int painted=0,clockPixels=0;
     auto differs=[&](int x,int y) {
         const auto a=shown[y][x],b=painting[y][x];
-        return std::abs(a.r-b.r)>2 || std::abs(a.g-b.g)>2 || std::abs(a.b-b.b)>2;
+        return std::abs(int(a.r)-int(b.r))>2 || std::abs(int(a.g)-int(b.g))>2 || std::abs(int(a.b)-int(b.b))>2;
     };
     for(int y:{top,bottom}) for(int x:{left,right}) {
         const auto below=painting[y][x],above=shown[y][x];
-        std::printf("loading clock corner %d,%d: painting=%d,%d,%d shown=%d,%d,%d\n",x,y,below.r,below.g,below.b,above.r,above.g,above.b);
+        std::printf("loading clock corner %d,%d: painting=%d,%d,%d shown=%d,%d,%d\n",x,y,int(below.r),int(below.g),int(below.b),int(above.r),int(above.g),int(above.b));
         painted+=below.r+below.g+below.b>30;
     }
     for(int y=top;y<=bottom;++y) for(int x=left;x<=right;++x) clockPixels+=differs(x,y);
